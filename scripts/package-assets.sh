@@ -31,15 +31,27 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ -n "$TARGET" ]] || { echo "Usage: $0 --target mac-arm64|windows-x86_64" >&2; exit 2; }
+[[ -n "$TARGET" ]] || { echo "Usage: $0 --target mac-arm64|mac-x86_64|windows-x86_64" >&2; exit 2; }
+
+# FrankenPHP stopped shipping macOS x86_64 binaries after 1.13.1, so the
+# Intel target is pinned there while arm64/Windows track the latest release
+# (which carries newer security fixes). Override with FRANKENPHP_VERSION.
+FRANKENPHP_VERSION_LATEST=1.14.1
+FRANKENPHP_VERSION_INTEL=1.13.1
+FRANKENPHP_VERSION="${FRANKENPHP_VERSION:-$FRANKENPHP_VERSION_LATEST}"
 
 case "$TARGET" in
     mac-arm64)
         PHP_ASSET="frankenphp-mac-arm64"
         PHP_EXE="frankenphp"
         ;;
+    mac-x86_64)
+        PHP_ASSET="frankenphp-mac-x86_64"
+        PHP_EXE="frankenphp"
+        FRANKENPHP_VERSION="${FRANKENPHP_VERSION_INTEL}"
+        ;;
     windows-x86_64)
-        PHP_ASSET="frankenphp-windows-x86_64"
+        PHP_ASSET="frankenphp-windows-x86_64.zip"
         PHP_EXE="frankenphp.exe"
         ;;
     *)
@@ -88,6 +100,10 @@ mkdir -p "$PAYLOAD_DIR/bootstrap/cache" "$PAYLOAD_DIR/storage/logs" "$PAYLOAD_DI
 
 # The frontend source is not needed at runtime; only built assets are.
 rm -rf "$PAYLOAD_DIR/resources/js"
+
+# Never ship compiled caches built on the packaging machine; the desktop app
+# rebuilds them on first run.
+rm -f "$PAYLOAD_DIR/bootstrap/cache/"*.php
 php -r 'file_exists("artisan") || exit(1);'
 
 echo "==> Downloading FrankenPHP ${FRANKENPHP_VERSION} (${TARGET})"
@@ -107,9 +123,9 @@ fi
 
 [[ -n "$BINARY_PATH" && -f "$BINARY_PATH" ]] || { echo "FrankenPHP binary not found in $PHP_ASSET" >&2; exit 1; }
 
-# macOS quarantines freshly downloaded binaries, which blocks execution until
-# the attribute is cleared; check the architecture explicitly so a mismatch
-# fails the build loudly instead of at runtime.
+# curl downloads without the executable bit, and macOS quarantines freshly
+# downloaded binaries; both break execution until fixed.
+chmod 0755 "$BINARY_PATH"
 if command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$BINARY_PATH" >/dev/null 2>&1 || true
 fi

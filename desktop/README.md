@@ -76,9 +76,17 @@ Pushing a `v*` tag runs the same workflow automatically against that commit.
 | Windows  | `LacakWaskitha Setup <version>.exe` (NSIS) | unsigned — SmartScreen shows "unknown publisher" until reputation builds; use "More info → Run anyway" |
 | macOS    | `LacakWaskitha-<version>-arm64.dmg`        | unsigned — right-click → Open, or `xattr -dr com.apple.quarantine /Applications/LacakWaskitha.app`     |
 | macOS    | `LacakWaskitha-<version>-arm64.pkg`        | unsigned — install with `installer -pkg ... -target /`, expect the Gatekeeper prompt                   |
+| macOS    | `LacakWaskitha-<version>-x64.dmg` / `.pkg` | unsigned — same flow, for Intel Macs                                                                   |
 
-Apple Silicon only in this milestone. Signing/notarization (Apple Developer ID)
-is deferred; see `lacakwaskitha-desktop-packaging.md` for the decision record.
+Both macOS architectures ship. The bundled runtime differs by architecture:
+`--target mac-arm64` uses the latest FrankenPHP release, while
+`--target mac-x86_64` is pinned to **1.13.1**, the last release that still
+publishes a macOS x86_64 binary — so Intel builds lag the arm64/Windows
+security fixes until upstream ships them again. `scripts/package-assets.sh`
+encodes this and accepts `FRANKENPHP_VERSION` as an override.
+
+Signing/notarization (Apple Developer ID) is deferred; see
+`lacakwaskitha-desktop-packaging.md` for the decision record.
 
 ## V1 scope
 

@@ -32,7 +32,10 @@ jobs:
         include:
           - os: macos-15
             target: mac-arm64
-            label: macOS
+            label: macOS-arm64
+          - os: macos-15-intel
+            target: mac-x86_64
+            label: macOS-Intel
           - os: windows-latest
             target: windows-x86_64
             label: Windows
@@ -53,6 +56,9 @@ jobs:
           php-version: '8.5'
           tools: composer:v2
           coverage: none
+          # The lockfile's platform requirements; Windows PHP images do not
+          # enable all of these by default.
+          extensions: fileinfo, mbstring, curl, openssl, dom, xml, tokenizer, ctype, filter, hash, session, phar, pdo_sqlite, iconv, libxml, xmlwriter, simplexml, intl, zip
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -88,13 +94,25 @@ jobs:
       - name: Calculate checksums
         working-directory: desktop/dist
         shell: bash
-        run: shasum -a 256 * | tee SHA256SUMS.txt
+        run: |
+          for file in *; do
+            [ -f "$file" ] || continue
+            [ "$file" = "SHA256SUMS.txt" ] && continue
+            hash=$(openssl dgst -sha256 "$file" | awk '{print $NF}')
+            printf '%s  %s\n' "$hash" "$file"
+          done | tee SHA256SUMS.txt
 
       - name: Upload installers as run artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lacakwaskitha-${{ matrix.target }}
-          path: desktop/dist/*
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.pkg
+            desktop/dist/*.exe
+            desktop/dist/*.blockmap
+            desktop/dist/*.yml
+            desktop/dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -106,6 +124,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          shopt -s nullglob
           gh release create "$TAG_NAME" --draft --generate-notes \
             --title "LacakWaskitha $TAG_NAME" || gh release view "$TAG_NAME" >/dev/null
-          gh release upload "$TAG_NAME" --clobber *
+          uploads=(*.dmg *.pkg *.exe *.blockmap *.yml SHA256SUMS.txt)
+          gh release upload "$TAG_NAME" --clobber "${uploads[@]}"
