@@ -32,7 +32,10 @@ jobs:
         include:
           - os: macos-15
             target: mac-arm64
-            label: macOS
+            label: macOS-arm64
+          - os: macos-15-intel
+            target: mac-x86_64
+            label: macOS-Intel
           - os: windows-latest
             target: windows-x86_64
             label: Windows
@@ -91,7 +94,13 @@ jobs:
       - name: Calculate checksums
         working-directory: desktop/dist
         shell: bash
-        run: find . -maxdepth 1 -type f -print0 | xargs -0 shasum -a 256 | tee SHA256SUMS.txt
+        run: |
+          for file in *; do
+            [ -f "$file" ] || continue
+            [ "$file" = "SHA256SUMS.txt" ] && continue
+            hash=$(openssl dgst -sha256 "$file" | awk '{print $NF}')
+            printf '%s  %s\n' "$hash" "$file"
+          done | tee SHA256SUMS.txt
 
       - name: Upload installers as run artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
