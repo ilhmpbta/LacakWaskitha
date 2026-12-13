@@ -23,6 +23,18 @@ Electron shell (src/main.mjs)
 - The PHP runtime and the app payload live in `desktop/resources/php` and
   `desktop/resources/app`, assembled by `scripts/package-assets.sh` and shipped
   as extra resources by electron-builder.
+- **The Windows payload is not a single binary.** The official Windows
+  FrankenPHP release is a zip: `frankenphp.exe` plus its runtime DLLs
+  (`php8ts.dll`, pthreadVC3, brotli, `libwatcher-c.dll`, OpenSSL, SQLite,
+  libssh2, nghttp2, ICU) and a full `ext/` tree — PHP is not statically linked
+  there. `scripts/package-assets.sh` installs the binary, those DLLs, the
+  extension DLLs Laravel needs, and a `php.ini` that loads them (the extension
+  list mirrors the one in `.github/workflows/release.yml`), then verifies the
+  **assembled** payload — version, every required extension, and
+  `artisan --version` from the app root — before packaging. Shipping only the
+  exe made every spawn die with `STATUS_DLL_NOT_FOUND`
+  (`0xC0000135`, surfaced as "exited with code 3221225781"). macOS releases
+  are single static binaries and take the unchanged path.
 - Data lives outside the install: `%APPDATA%\LacakWaskitha` (Windows) and
   `~/Library/Application Support/LacakWaskitha` (macOS). Edit `.env` there to
   change ports, database location, or LLM credentials, then restart the app.
@@ -30,6 +42,20 @@ Electron shell (src/main.mjs)
   Show, LLM settings, open logs/data folder, and Quit. On first run, and any time
   `OPENAI_API_KEY` is empty, the LLM settings window opens before the main
   window.
+- **Boot progress.** A small progress window covers the first-run bootstrap
+  (creating environment → migrations → seeding → optimize → starting services)
+  so a cold boot never looks like a dead app, and a bootstrap failure renders
+  the error page inside that same window. On a genuinely first run a single tray
+  balloon explains that closing the window keeps monitoring in the tray;
+  existing installs do not see it again.
+- **The first launch takes 1–3 minutes** (migrations, seed, optimize, plus
+  Windows Defender's first scan of the freshly written runtime); later launches
+  take seconds. Do not cancel it. Closing the progress window mid-boot exits
+  cleanly — relaunch and it resumes, because migrations are idempotent.
+- **Relaunching while the app is running brings the hidden window back**
+  (the launcher signals the running instance instead of exiting silently).
+  Before that fix, reopening from the Start menu looked like the app refused
+  to start.
 - `src/preload.cjs` exposes sidecar status to the renderer on `window.lacakwaskitha`.
   Preload scripts are CommonJS: renderer sandboxes have no ESM context, so an
   ES module preload fails with "Cannot use import statement outside a module".
@@ -63,9 +89,13 @@ Electron shell (src/main.mjs)
 to get them:
 
 - **Workflow run artifacts (no tag needed):** run the `Release` workflow manually
-  (`gh workflow run Release --ref main -f tag=v0.1.0`) and download
-  `lacakwaskitha-mac-arm64` / `lacakwaskitha-windows-x86_64` from the run's
-  summary (kept 14 days).
+  against the branch you want to ship
+  (`gh workflow run Release --ref fix/desktop-startup-diagnostics -f tag=v0.1.0`)
+  and download `lacakwaskitha-mac-arm64` / `lacakwaskitha-windows-x86_64` from
+  the run's summary (kept 14 days). Re-running with the **same tag refreshes
+  the draft release's artifacts in place** (`gh release create … || gh release
+view`, then `--clobber` uploads) — the way a fix lands in an unpublished
+  draft without bumping the version.
 - **Draft GitHub Release:** the same run also attaches the installers plus
   `SHA256SUMS.txt` to a draft release with the given tag; publish it when ready.
 
@@ -117,6 +147,19 @@ If the app shows "failed to start":
    (`netstat -ano | findstr :8765`). Set `LACAKWASKITHA_WEB_PORT` to a free port
    if it is taken.
 4. Include `bootstrap.log` when reporting a startup failure.
+
+Two historical failures are worth recognizing, because their exit codes look
+nothing like their meaning:
+
+- **`exited with code 3221225781`** (`0xC0000135`, STATUS_DLL_NOT_FOUND): the
+  payload shipped only `frankenphp.exe` without its runtime DLLs (Windows
+  builds are dynamically linked — see "How it works" above). Current builds
+  verify the assembled payload at packaging time, so this should not recur;
+  if you see it, the install is incomplete or the payload script changed.
+- **A long silent first boot** used to read as a hang. The progress window now
+  narrates the steps, and the shell probes `/` with retries, because the first
+  page render on a cold install compiles Blade views and can exceed a warm
+  request's timing by an order of magnitude.
 
 ### If the window shows "Server Error"
 
