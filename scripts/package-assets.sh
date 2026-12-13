@@ -16,6 +16,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 FRANKENPHP_VERSION="1.14.1"
 
+# Windows FrankenPHP releases are not statically linked. The release zip ships
+# frankenphp.exe plus its runtime DLLs (PHP itself, C runtime helpers, brotli,
+# libwatcher, ICU, OpenSSL, SQLite, libssh2) and a full ext/ tree; PHP loads no
+# extensions until php.ini enables them. Shipping only frankenphp.exe makes
+# every spawn fail with STATUS_DLL_NOT_FOUND (0xC0000135), and omitting
+# ext/php_*.dll makes artisan fail on a missing pdo_sqlite driver. These lists
+# therefore belong to the payload. The extension list mirrors the platform
+# requirements enforced in CI (.github/workflows/release.yml); the runtime DLL
+# list was verified against the 1.14.1 windows-x86_64 archive.
+FRANKENPHP_WINDOWS_DLLS="php8ts.dll pthreadVC3.dll libwatcher-c.dll brotlicommon.dll brotlidec.dll brotlienc.dll libcrypto-4-x64.dll libssl-4-x64.dll libsqlite3.dll libssh2.dll nghttp2.dll icudt77.dll icuin77.dll icuuc77.dll"
+FRANKENPHP_WINDOWS_EXTENSIONS="fileinfo mbstring curl openssl pdo_sqlite intl zip"
+PHP_PLATFORM_EXTENSIONS="fileinfo mbstring curl openssl dom xml tokenizer ctype filter hash session phar pdo_sqlite iconv libxml xmlwriter simplexml intl zip"
+
 TARGET=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -64,7 +77,9 @@ RESOURCES_DIR="$REPO_ROOT/desktop/resources"
 PAYLOAD_DIR="$RESOURCES_DIR/app"
 PHP_DIR="$RESOURCES_DIR/php"
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
+# Cleanup failures (antivirus holding temp files) must not fail a build whose
+# output is already complete.
+trap 'rm -rf "$WORK_DIR" 2>/dev/null || true' EXIT
 
 echo "==> Verifying build dependencies"
 for command in php composer node npm curl tar unzip; do
@@ -115,8 +130,36 @@ rm -rf "$PHP_DIR"
 mkdir -p "$PHP_DIR"
 
 if [[ "$PHP_ASSET" == *.zip ]]; then
-    unzip -q "$ARCHIVE" -d "$WORK_DIR/php-extracted"
-    BINARY_PATH="$(find "$WORK_DIR/php-extracted" -type f -name 'frankenphp*' | head -n 1)"
+    PHP_EXTRACT="$WORK_DIR/php-extracted"
+    unzip -q "$ARCHIVE" -d "$PHP_EXTRACT"
+    BINARY_PATH="$(find "$PHP_EXTRACT" -type f -name 'frankenphp*' | head -n 1)"
+
+    # Ship the runtime the exe actually imports and the extension DLLs Laravel
+    # needs. Skipping either produces an app that dies on first spawn with a
+    # missing DLL or a missing pdo_sqlite driver.
+    [[ -f "$REPO_ROOT/packaging/php.ini.windows" ]] || {
+        echo "packaging/php.ini.windows is missing (it enables the bundled extensions)" >&2
+        exit 1
+    }
+
+    for dll in $FRANKENPHP_WINDOWS_DLLS; do
+        [[ -f "$PHP_EXTRACT/$dll" ]] || {
+            echo "Runtime DLL not found in $PHP_ASSET: $dll (release changed layout?)" >&2
+            exit 1
+        }
+        install -m 0755 "$PHP_EXTRACT/$dll" "$PHP_DIR/$dll"
+    done
+
+    mkdir -p "$PHP_DIR/ext"
+    for extension in $FRANKENPHP_WINDOWS_EXTENSIONS; do
+        [[ -f "$PHP_EXTRACT/ext/php_${extension}.dll" ]] || {
+            echo "Extension DLL not found in $PHP_ASSET: ext/php_${extension}.dll" >&2
+            exit 1
+        }
+        install -m 0755 "$PHP_EXTRACT/ext/php_${extension}.dll" "$PHP_DIR/ext/php_${extension}.dll"
+    done
+
+    install -m 0644 "$REPO_ROOT/packaging/php.ini.windows" "$PHP_DIR/php.ini"
 else
     BINARY_PATH="$ARCHIVE"
 fi
@@ -130,9 +173,32 @@ if command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$BINARY_PATH" >/dev/null 2>&1 || true
 fi
 
-echo "frankenphp: $BINARY_PATH"
-"$BINARY_PATH" version || { echo "FrankenPHP binary did not run (wrong architecture for this host?)" >&2; exit 1; }
 install -m 0755 "$BINARY_PATH" "$PHP_DIR/$PHP_EXE"
+
+# Verify the INSTALLED payload, not the extraction directory. Checking inside
+# the zip extraction green-lights a broken payload: the runtime files are
+# present there and missing from what the app actually runs.
+echo "==> Verifying the bundled runtime"
+"$PHP_DIR/$PHP_EXE" version || { echo "FrankenPHP binary did not run from $PHP_DIR (wrong architecture?)" >&2; exit 1; }
+
+if [[ "$TARGET" == windows-* ]]; then
+    missing=0
+    for extension in $PHP_PLATFORM_EXTENSIONS; do
+        if ! "$PHP_DIR/$PHP_EXE" php-cli -r "exit(extension_loaded('$extension') ? 0 : 1);" 2>/dev/null; then
+            echo "  required extension not loaded: $extension" >&2
+            missing=1
+        fi
+    done
+    [[ $missing -eq 0 ]] || {
+        echo "The bundled PHP runtime is missing required extensions; check php.ini.windows and the ext/ copies." >&2
+        exit 1
+    }
+fi
+
+( cd "$PAYLOAD_DIR" && "$PHP_DIR/$PHP_EXE" php-cli artisan --version ) || {
+    echo "artisan did not run with the bundled runtime." >&2
+    exit 1
+}
 
 echo "==> Copying the environment template"
 cp "$REPO_ROOT/packaging/env.template" "$RESOURCES_DIR/env.template"
