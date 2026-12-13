@@ -10,8 +10,9 @@ import {
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bootstrapEnv, updateEnvValues } from './envfile.mjs';
+import { bootstrapEnv, readEnvFile, updateEnvValues } from './envfile.mjs';
 import { migrateAndSeed, optimize } from './firstrun.mjs';
 import { createSidecarManager } from './sidecars.mjs';
 import { envTemplatePath, paths, WEB_HOST, WEB_PORT } from './config.mjs';
@@ -37,21 +38,42 @@ function canBind(port) {
     });
 }
 
+// /up answers without touching cookies or encryption, so a green /up says
+// nothing about the app itself. Probe the real page once and treat a server
+// error as a startup failure: Laravel's own "Server Error" page renders in the
+// window with no explanation otherwise.
+async function assertAppResponds(filePaths) {
+    const response = await httpRequest(`http://${WEB_HOST}:${WEB_PORT}/`);
+    const status = response.statusCode;
+
+    if (status >= 500) {
+        throw new Error(
+            `The web server answered / with HTTP ${status}. Laravel's log has the details: ${laravelLogDir(filePaths)}`,
+        );
+    }
+
+    bootLog(`app responded / with HTTP ${status}`);
+}
+
+function httpRequest(url) {
+    return new Promise((resolve, reject) => {
+        const request = http.get(url, { timeout: 5000 }, (response) => {
+            response.resume();
+            resolve(response);
+        });
+
+        request.on('error', reject);
+        request.on('timeout', () => request.destroy(new Error('timeout')));
+    });
+}
+
 function waitForWeb(timeoutMs, fatalError) {
     const started = Date.now();
 
     return new Promise((resolve, reject) => {
         const attempt = () => {
-            const request = http.get(
-                {
-                    host: WEB_HOST,
-                    port: WEB_PORT,
-                    path: '/up',
-                    timeout: 2000,
-                },
+            httpRequest(`http://${WEB_HOST}:${WEB_PORT}/up`).then(
                 (response) => {
-                    response.resume();
-
                     if (response.statusCode === 200) {
                         resolve();
                         return;
@@ -59,10 +81,8 @@ function waitForWeb(timeoutMs, fatalError) {
 
                     retry();
                 },
+                () => retry(),
             );
-
-            request.on('error', retry);
-            request.on('timeout', () => request.destroy());
         };
 
         const retry = () => {
@@ -87,6 +107,10 @@ function waitForWeb(timeoutMs, fatalError) {
     });
 }
 
+function laravelLogDir(filePaths) {
+    return path.join(filePaths.appDir, 'storage', 'logs');
+}
+
 function startupErrorPage(message, filePaths) {
     return `<!doctype html>
 <html lang="en">
@@ -97,6 +121,7 @@ function startupErrorPage(message, filePaths) {
         <pre style="background: #111; color: #eee; padding: 1rem; border-radius: 8px; white-space: pre-wrap">${escapeHtml(message)}</pre>
         <p>Detailed boot log: <code>${filePaths.logDir}/bootstrap.log</code></p>
         <p>Sidecar logs: <code>${filePaths.logDir}</code></p>
+        <p>Laravel log: <code>${laravelLogDir(filePaths)}</code></p>
         <p>Checks that usually fix this: the runtime binary exists under <code>resources/php</code>, the app was not corrupted during install, and no other program uses port ${WEB_PORT}.</p>
     </body>
 </html>`;
@@ -142,9 +167,28 @@ async function run() {
     }
 
     bootLog('port check passed');
-    bootstrapEnv(envTemplatePath(), filePaths.envFile, {
+    const envResult = bootstrapEnv(envTemplatePath(), filePaths.envFile, {
         DATA_DIR: filePaths.base,
     });
+
+    if (envResult.created) {
+        bootLog('env created');
+    } else {
+        if (envResult.repaired) {
+            bootLog('env repaired (quoted values with spaces)');
+        }
+
+        if (envResult.keyRegenerated) {
+            bootLog(
+                'APP_KEY was invalid (Laravel needs standard base64 of 32 bytes); generated a new one — sessions and 2FA secrets from before are lost',
+            );
+        }
+    }
+
+    if (!readEnvFile(filePaths.envFile).APP_KEY) {
+        throw new Error(`APP_KEY missing from ${filePaths.envFile}`);
+    }
+
     bootLog('env ready');
 
     const manager = createSidecarManager((payload) => {
@@ -196,10 +240,11 @@ async function run() {
             resizable: false,
             webPreferences: {
                 preload: fileURLToPath(
-                    new URL('settings-preload.mjs', import.meta.url),
+                    new URL('settings-preload.cjs', import.meta.url),
                 ),
                 contextIsolation: true,
                 nodeIntegration: false,
+                sandbox: true,
             },
         });
 
@@ -277,9 +322,10 @@ async function run() {
             title: 'LacakWaskitha',
             show: false,
             webPreferences: {
-                preload: fileURLToPath(new URL('preload.mjs', import.meta.url)),
+                preload: fileURLToPath(new URL('preload.cjs', import.meta.url)),
                 contextIsolation: true,
                 nodeIntegration: false,
+                sandbox: true,
             },
         });
 
@@ -302,6 +348,7 @@ async function run() {
 
         try {
             await waitForWeb(90000, () => manager.fatalError);
+            await assertAppResponds(filePaths);
             await mainWindow.loadURL(`http://${WEB_HOST}:${WEB_PORT}/`);
         } catch (error) {
             bootLog(
@@ -309,9 +356,11 @@ async function run() {
             );
             const windows = BrowserWindow.getAllWindows();
             for (const window of windows) {
-                void window.loadURL(
-                    `data:text/html,${encodeURIComponent(startupErrorPage(error instanceof Error ? error.message : String(error), filePaths))}`,
-                );
+                void window
+                    .loadURL(
+                        `data:text/html,${encodeURIComponent(startupErrorPage(error instanceof Error ? error.message : String(error), filePaths))}`,
+                    )
+                    .catch(() => {});
             }
         }
 
@@ -338,18 +387,18 @@ async function run() {
     });
 }
 
+// Settings are stored in .env, so the values have to be read the same way PHP
+// and the shell read them: quoted when they contain spaces, decoded back.
 function readSettingsFromEnv(envPath) {
     if (!fs.existsSync(envPath)) {
         return { openaiUrl: '', openaiApiKey: '', openaiModel: '' };
     }
 
-    const content = fs.readFileSync(envPath, 'utf8');
-    const value = (key) =>
-        content.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1] ?? '';
+    const values = readEnvFile(envPath);
 
     return {
-        openaiUrl: value('OPENAI_URL'),
-        openaiApiKey: value('OPENAI_API_KEY'),
-        openaiModel: value('OPENAI_MODEL'),
+        openaiUrl: values.OPENAI_URL ?? '',
+        openaiApiKey: values.OPENAI_API_KEY ?? '',
+        openaiModel: values.OPENAI_MODEL ?? '',
     };
 }
