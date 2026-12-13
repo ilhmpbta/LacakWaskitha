@@ -40,6 +40,20 @@ export function ensureFirstRun() {
     // application root, and copying keeps the data-dir copy the single source of truth.
     fs.copyFileSync(filePaths.envFile, filePaths.releaseEnv);
 
+    // The config cache bakes APP_KEY in, so a repaired key would be ignored
+    // until it is rebuilt. php artisan optimize rebuilds it right after the
+    // migrations run; artisan itself reads the fresh .env either way.
+    const cachedConfig = path.join(
+        appDir(),
+        'bootstrap',
+        'cache',
+        'config.php',
+    );
+
+    if (fs.existsSync(cachedConfig)) {
+        fs.rmSync(cachedConfig, { force: true });
+    }
+
     if (!fs.existsSync(filePaths.database)) {
         fs.closeSync(fs.openSync(filePaths.database, 'a'));
     }

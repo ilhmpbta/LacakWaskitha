@@ -68,6 +68,7 @@ export function paths() {
 
     return {
         base,
+        appDir: appDir(),
         envFile: path.join(base, '.env'),
         releaseEnv: path.join(appDir(), '.env'),
         database: path.join(base, 'database.sqlite'),

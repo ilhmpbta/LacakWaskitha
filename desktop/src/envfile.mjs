@@ -35,6 +35,25 @@ function randomSecret(bytes) {
     return crypto.randomBytes(bytes).toString('base64url');
 }
 
+// Laravel decodes APP_KEY with PHP's base64_decode, which requires standard
+// base64 (URL-safe characters are dropped and shorten the key).
+export function generateAppKey() {
+    return `base64:${crypto.randomBytes(32).toString('base64')}`;
+}
+
+export function isValidAppKey(value) {
+    if (typeof value !== 'string' || !value.startsWith('base64:')) {
+        return false;
+    }
+
+    const payload = value.slice(7);
+
+    return (
+        /^[A-Za-z0-9+/]+={0,2}$/.test(payload) &&
+        Buffer.from(payload, 'base64').length === 32
+    );
+}
+
 const BARE_VALUE = /^[A-Za-z0-9_./:@%+={}-]+$/;
 
 export function encodeEnvValue(value) {
@@ -109,12 +128,15 @@ export function repairEnvFile(targetPath) {
 }
 
 export function bootstrapEnv(templatePath, targetPath, substitutions) {
+    const result = { created: false, repaired: false, keyRegenerated: false };
+
     if (fs.existsSync(targetPath)) {
         // Older installs wrote space-containing values unquoted, which PHP's
         // dotenv parser rejects. Repair the file so the app can boot again.
-        repairEnvFile(targetPath);
+        result.repaired = repairEnvFile(targetPath);
+        result.keyRegenerated = ensureValidAppKey(targetPath);
 
-        return false;
+        return result;
     }
 
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -127,11 +149,8 @@ export function bootstrapEnv(templatePath, targetPath, substitutions) {
 
     const values = parseEnvFile(content);
 
-    if (!values['APP_KEY'] || values['APP_KEY'].startsWith('base64:')) {
-        // keep the template value when it is already a real key
-        if (!values['APP_KEY'] || values['APP_KEY'] === '') {
-            values['APP_KEY'] = `base64:${randomSecret(32)}`;
-        }
+    if (!isValidAppKey(values['APP_KEY'])) {
+        values['APP_KEY'] = generateAppKey();
     }
 
     if (!values['APP_AGENT_SECRET']) {
@@ -143,6 +162,24 @@ export function bootstrapEnv(templatePath, targetPath, substitutions) {
         .join('\n');
 
     fs.writeFileSync(targetPath, `${body}\n`, { mode: 0o600 });
+
+    result.created = true;
+
+    return result;
+}
+
+// A key written by an older build can be URL-safe base64: PHP then decodes it
+// to fewer than 32 bytes and Laravel refuses to build its encrypter. Replace
+// it — a key that cannot build an encrypter was never usable for either
+// sessions or 2FA secrets, so nothing encrypted is lost.
+function ensureValidAppKey(targetPath) {
+    const values = parseEnvFile(fs.readFileSync(targetPath, 'utf8'));
+
+    if (isValidAppKey(values['APP_KEY'])) {
+        return false;
+    }
+
+    updateEnvValues(targetPath, { APP_KEY: generateAppKey() });
 
     return true;
 }
