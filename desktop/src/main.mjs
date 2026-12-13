@@ -9,11 +9,13 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { bootstrapEnv, updateEnvValues } from './envfile.mjs';
 import { migrateAndSeed, optimize } from './firstrun.mjs';
 import { createSidecarManager } from './sidecars.mjs';
 import { envTemplatePath, paths, WEB_HOST, WEB_PORT } from './config.mjs';
+import { bootLog } from './logger.mjs';
 
 const gotLock = app.requestSingleInstanceLock();
 
@@ -26,7 +28,16 @@ if (!gotLock) {
     void run();
 }
 
-function waitForWeb(timeoutMs) {
+function canBind(port) {
+    return new Promise((resolve) => {
+        const server = net.createServer();
+        server.once('error', () => resolve(false));
+        server.once('listening', () => server.close(() => resolve(true)));
+        server.listen(port, WEB_HOST);
+    });
+}
+
+function waitForWeb(timeoutMs, fatalError) {
     const started = Date.now();
 
     return new Promise((resolve, reject) => {
@@ -55,10 +66,15 @@ function waitForWeb(timeoutMs) {
         };
 
         const retry = () => {
+            if (fatalError && fatalError()) {
+                reject(fatalError());
+                return;
+            }
+
             if (Date.now() - started > timeoutMs) {
                 reject(
                     new Error(
-                        `Timed out waiting for ${WEB_HOST}:${WEB_PORT} to answer /up`,
+                        `Timed out waiting for ${WEB_HOST}:${WEB_PORT} to answer /up — check ${WEB_HOST}:${WEB_PORT} and the logs folder`,
                     ),
                 );
                 return;
@@ -71,18 +87,26 @@ function waitForWeb(timeoutMs) {
     });
 }
 
-function startupErrorPage(message) {
+function startupErrorPage(message, filePaths) {
     return `<!doctype html>
 <html lang="en">
     <meta charset="utf-8" />
     <title>LacakWaskitha</title>
     <body style="font-family: sans-serif; padding: 2rem; line-height: 1.5">
         <h1>LacakWaskitha failed to start</h1>
-        <p>The bundled PHP server did not become ready.</p>
-        <pre style="background: #111; color: #eee; padding: 1rem; border-radius: 8px">${message}</pre>
-        <p>Logs are in <code>${paths().logDir}</code>.</p>
+        <pre style="background: #111; color: #eee; padding: 1rem; border-radius: 8px; white-space: pre-wrap">${escapeHtml(message)}</pre>
+        <p>Detailed boot log: <code>${filePaths.logDir}/bootstrap.log</code></p>
+        <p>Sidecar logs: <code>${filePaths.logDir}</code></p>
+        <p>Checks that usually fix this: the runtime binary exists under <code>resources/php</code>, the app was not corrupted during install, and no other program uses port ${WEB_PORT}.</p>
     </body>
 </html>`;
+}
+
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
 }
 
 async function run() {
@@ -90,10 +114,38 @@ async function run() {
 
     fs.mkdirSync(filePaths.base, { recursive: true });
     fs.mkdirSync(filePaths.logDir, { recursive: true });
+    bootLog(
+        `boot start (platform=${process.platform}, packaged=${app.isPackaged})`,
+    );
 
+    if (!(await canBind(WEB_PORT))) {
+        const error = new Error(
+            `Port ${WEB_HOST}:${WEB_PORT} is already in use — stop the process using it or set LACAKWASKITHA_WEB_PORT`,
+        );
+        bootLog(error.message);
+
+        void app.whenReady().then(() => {
+            const window = new BrowserWindow({
+                width: 720,
+                height: 420,
+                show: false,
+            });
+            void window
+                .loadURL(
+                    `data:text/html,${encodeURIComponent(startupErrorPage(error.message, filePaths))}`,
+                )
+                .catch(() => {});
+            window.show();
+        });
+
+        return;
+    }
+
+    bootLog('port check passed');
     bootstrapEnv(envTemplatePath(), filePaths.envFile, {
         DATA_DIR: filePaths.base,
     });
+    bootLog('env ready');
 
     const manager = createSidecarManager((payload) => {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -193,8 +245,16 @@ async function run() {
 
     try {
         await migrateAndSeed();
+        bootLog('migrations and seed finished');
         await optimize();
+        bootLog('optimize finished');
     } catch (error) {
+        bootLog(`bootstrap failed: ${error.stack ?? error}`);
+        const message =
+            error instanceof Error
+                ? (error.stderr ?? error.message)
+                : String(error);
+
         void app.whenReady().then(() => {
             const window = new BrowserWindow({
                 width: 720,
@@ -202,11 +262,12 @@ async function run() {
                 show: false,
             });
             void window.loadURL(
-                `data:text/html,${encodeURIComponent(startupErrorPage(error.message))}`,
+                `data:text/html,${encodeURIComponent(startupErrorPage(String(message), filePaths))}`,
             );
             window.show();
         });
-        throw error;
+
+        return;
     }
 
     void app.whenReady().then(async () => {
@@ -240,12 +301,18 @@ async function run() {
         manager.startAll();
 
         try {
-            await waitForWeb(90000);
+            await waitForWeb(90000, () => manager.fatalError);
             await mainWindow.loadURL(`http://${WEB_HOST}:${WEB_PORT}/`);
         } catch (error) {
-            void mainWindow.loadURL(
-                `data:text/html,${encodeURIComponent(startupErrorPage(error.message))}`,
+            bootLog(
+                `web never came up: ${error instanceof Error ? error.message : String(error)}`,
             );
+            const windows = BrowserWindow.getAllWindows();
+            for (const window of windows) {
+                void window.loadURL(
+                    `data:text/html,${encodeURIComponent(startupErrorPage(error instanceof Error ? error.message : String(error), filePaths))}`,
+                );
+            }
         }
 
         mainWindow.show();

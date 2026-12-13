@@ -32,9 +32,11 @@ jobs:
         include:
           - os: macos-15
             target: mac-arm64
+            arch: arm64
             label: macOS-arm64
           - os: macos-15-intel
             target: mac-x86_64
+            arch: x64
             label: macOS-Intel
           - os: windows-latest
             target: windows-x86_64
@@ -82,7 +84,7 @@ jobs:
       - name: Build macOS installers (dmg + pkg, unsigned)
         if: runner.os == 'macOS'
         shell: bash
-        run: npm run dist:mac
+        run: npm run dist:mac -- --${{ matrix.arch }}
         working-directory: desktop
 
       - name: Build Windows installer (NSIS exe, unsigned)

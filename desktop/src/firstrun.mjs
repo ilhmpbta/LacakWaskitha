@@ -3,12 +3,24 @@ import path from 'node:path';
 import { spawnPromise } from './process.mjs';
 import { envForChildProcess } from './envfile.mjs';
 import { appDir, paths, phpBinary } from './config.mjs';
+import { bootLog } from './logger.mjs';
 
 function runArtisan(args, envPath) {
+    bootLog(`artisan ${args.join(' ')} ...`);
+
     return spawnPromise(phpBinary(), ['php-cli', 'artisan', ...args], {
         cwd: appDir(),
         env: envForChildProcess(envPath),
-    });
+    }).then(
+        (result) => {
+            bootLog(`artisan ${args.join(' ')} -> ok`);
+            return result;
+        },
+        (error) => {
+            bootLog(`artisan ${args.join(' ')} -> FAILED: ${error.message}`);
+            throw error;
+        },
+    );
 }
 
 export function ensureFirstRun() {

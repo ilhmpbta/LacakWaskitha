@@ -9,7 +9,7 @@
     "scripts": {
         "dev": "electron .",
         "dist": "electron-builder",
-        "dist:mac": "electron-builder --mac dmg pkg --arm64",
+        "dist:mac": "electron-builder --mac dmg pkg",
         "dist:win": "electron-builder --win nsis --x64"
     },
     "devDependencies": {

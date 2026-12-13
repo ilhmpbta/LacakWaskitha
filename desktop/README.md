@@ -88,6 +88,25 @@ encodes this and accepts `FRANKENPHP_VERSION` as an override.
 Signing/notarization (Apple Developer ID) is deferred; see
 `lacakwaskitha-desktop-packaging.md` for the decision record.
 
+## Troubleshooting startup
+
+If the app shows "failed to start":
+
+1. Open `%APPDATA%\LacakWaskitha\logs` (Windows) or
+   `~/Library/Application Support/LacakWaskitha/logs` (macOS).
+    - `bootstrap.log` — every startup step (env, migrate/seed, optimize, sidecars),
+      so you can see how far startup got.
+    - `web.log` / `queue.log` / `reverb.log` — the bundled PHP runtime's own output.
+    - The error page itself names the failing step and the log paths.
+2. Confirm the bundled runtime exists and runs:
+   `C:\Users\<you>\AppData\Local\Programs\LacakWaskitha\resources\php\frankenphp.exe version`
+   (the same thing the app runs on first boot).
+3. On Windows, check Windows Security → Protection history for a blocked
+   `frankenphp.exe`, and that no other process holds port 8765
+   (`netstat -ano | findstr :8765`). Set `LACAKWASKITHA_WEB_PORT` to a free port
+   if it is taken.
+4. Include `bootstrap.log` when reporting a startup failure.
+
 ## V1 scope
 
 - Log ingestion, correlation, incident views, and the ReAct agent run locally.
