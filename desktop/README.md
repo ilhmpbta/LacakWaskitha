@@ -30,7 +30,9 @@ Electron shell (src/main.mjs)
   Show, LLM settings, open logs/data folder, and Quit. On first run, and any time
   `OPENAI_API_KEY` is empty, the LLM settings window opens before the main
   window.
-- `src/preload.mjs` exposes sidecar status to the renderer on `window.lacakwaskitha`.
+- `src/preload.cjs` exposes sidecar status to the renderer on `window.lacakwaskitha`.
+  Preload scripts are CommonJS: renderer sandboxes have no ESM context, so an
+  ES module preload fails with "Cannot use import statement outside a module".
 - Sidecars bind to loopback only. There is no scheduler sidecar: the app
   registers no scheduled commands (`routes/console.php` has none to schedule).
 - Reverb runs on `127.0.0.1:8080`; the frontend build bakes in the same values.
@@ -98,9 +100,18 @@ If the app shows "failed to start":
       so you can see how far startup got.
     - `web.log` / `queue.log` / `reverb.log` — the bundled PHP runtime's own output.
     - The error page itself names the failing step and the log paths.
-2. Confirm the bundled runtime exists and runs:
-   `C:\Users\<you>\AppData\Local\Programs\LacakWaskitha\resources\php\frankenphp.exe version`
-   (the same thing the app runs on first boot).
+2. Confirm the bundled runtime exists and runs (note the doubled `resources` —
+   Electron's own resources directory is already called `resources`, and the
+   payload is installed inside it):
+
+    ```powershell
+    "$env:LOCALAPPDATA\Programs\LacakWaskitha\resources\resources\php\frankenphp.exe" version
+    "$env:LOCALAPPDATA\Programs\LacakWaskitha\resources\resources\php\frankenphp.exe" php-cli artisan --version
+    ```
+
+    (run the second one from `...\resources\resources\app`, the app root; it is
+    the same thing the app runs on first boot.)
+
 3. On Windows, check Windows Security → Protection history for a blocked
    `frankenphp.exe`, and that no other process holds port 8765
    (`netstat -ano | findstr :8765`). Set `LACAKWASKITHA_WEB_PORT` to a free port
