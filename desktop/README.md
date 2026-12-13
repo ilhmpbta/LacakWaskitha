@@ -107,6 +107,32 @@ If the app shows "failed to start":
    if it is taken.
 4. Include `bootstrap.log` when reporting a startup failure.
 
+### If the window shows "Server Error"
+
+That is Laravel's own 500 page: the web sidecar is up (the `/up` probe passed)
+but the app itself threw. The shell now probes `/` after `/up` and swaps this
+window for its own error page, but if you are on an older build:
+
+1. Open the Laravel log inside the installed app:
+    - macOS: right-click `LacakWaskitha.app` → **Show Package Contents** →
+      `Contents/Resources/resources/app/storage/logs/laravel-YYYY-MM-DD.log`
+    - Windows: `%LOCALAPPDATA%\Programs\LacakWaskitha\resources\resources\app\storage\logs`
+2. The most likely first-run error is `Unsupported cipher or incorrect key
+length`, caused by an invalid `APP_KEY`. The desktop app validates and
+   repairs `APP_KEY` on every launch, so reinstalling the current build fixes
+   it without touching the data folder.
+3. `APP_KEY` is regenerated only when it cannot build a Laravel encrypter, so
+   the repair never throws away a working key.
+
+### If the LLM settings dialog will not save
+
+The dialog needs its preload bridge to talk to the main process, and preload
+scripts must be CommonJS (renderer sandboxes have no ESM context). If a build
+shipped an ES module preload, the bridge is missing and the dialog says so
+instead of failing silently — install the current build. The credentials
+themselves live in `.env` in the data folder and can be edited by hand with
+the app stopped.
+
 ## V1 scope
 
 - Log ingestion, correlation, incident views, and the ReAct agent run locally.
