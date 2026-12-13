@@ -47,6 +47,19 @@ if (!gotLock) {
     app.quit();
 } else {
     app.on('second-instance', revealRunningWindow);
+
+    // Tray app: window closes never quit the process once the main window
+    // exists (closing it hides to the tray). During bootstrap the progress
+    // window is the only window; closing it means the user wants out, so exit
+    // instead of leaving an invisible process behind.
+    app.on('window-all-closed', () => {
+        if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+            return;
+        }
+
+        app.exit();
+    });
+
     void run();
 }
 
@@ -59,26 +72,84 @@ function canBind(port) {
     });
 }
 
-// /up answers without touching cookies or encryption, so a green /up says
-// nothing about the app itself. Probe the real page once and treat a server
-// error as a startup failure: Laravel's own "Server Error" page renders in the
-// window with no explanation otherwise.
-async function assertAppResponds(filePaths) {
-    const response = await httpRequest(`http://${WEB_HOST}:${WEB_PORT}/`);
-    const status = response.statusCode;
+// The first launch spends a minute on migrations, seeding and optimize with no
+// visible window; without this, a slow cold boot reads as a broken app.
+function createProgressWindow() {
+    const window = new BrowserWindow({
+        width: 430,
+        height: 170,
+        title: 'LacakWaskitha',
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        show: false,
+        webPreferences: {
+            preload: fileURLToPath(
+                new URL('progress-preload.cjs', import.meta.url),
+            ),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+        },
+    });
 
-    if (status >= 500) {
-        throw new Error(
-            `The web server answered / with HTTP ${status}. Laravel's log has the details: ${laravelLogDir(filePaths)}`,
-        );
-    }
+    void window.loadFile(
+        fileURLToPath(new URL('progress.html', import.meta.url)),
+    );
+    window.once('ready-to-show', () => window.show());
 
-    bootLog(`app responded / with HTTP ${status}`);
+    return window;
 }
 
-function httpRequest(url) {
+// /up answers without touching cookies or encryption, so a green /up says
+// nothing about the app itself. Probe the real page and treat a server error
+// as a startup failure: Laravel’s own “Server Error” page renders in
+// the window with no explanation otherwise. Timeouts retry patiently; the
+// first request on a cold install compiles Blade views and is far slower.
+async function assertAppResponds(filePaths) {
+    const deadlineMs = 90000;
+    const started = Date.now();
+
+    for (;;) {
+        try {
+            const response = await httpRequest(
+                `http://${WEB_HOST}:${WEB_PORT}/`,
+                30000,
+            );
+            const status = response.statusCode;
+
+            if (status >= 500) {
+                throw new Error(
+                    `The web server answered / with HTTP ${status}. Laravel's log has the details: ${laravelLogDir(filePaths)}`,
+                );
+            }
+
+            bootLog(`app responded / with HTTP ${status}`);
+
+            return;
+        } catch (error) {
+            const isServerError =
+                error instanceof Error &&
+                error.message.startsWith('The web server answered');
+
+            if (isServerError || Date.now() - started > deadlineMs) {
+                if (isServerError) {
+                    throw error;
+                }
+
+                throw new Error(
+                    `The app did not render / within ${deadlineMs / 1000}s — the web server is up but the first page never completed. Check ${laravelLogDir(filePaths)}`,
+                );
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+    }
+}
+
+function httpRequest(url, timeoutMs = 5000) {
     return new Promise((resolve, reject) => {
-        const request = http.get(url, { timeout: 5000 }, (response) => {
+        const request = http.get(url, { timeout: timeoutMs }, (response) => {
             response.resume();
             resolve(response);
         });
@@ -188,6 +259,30 @@ async function run() {
     }
 
     bootLog('port check passed');
+
+    await app.whenReady();
+
+    const progressWindow = createProgressWindow();
+    const setProgress = (step) => {
+        if (!progressWindow.isDestroyed()) {
+            progressWindow.webContents.send('progress:update', step);
+        }
+    };
+
+    // Users can close the progress window mid-boot; every later use must
+    // tolerate a destroyed window or the throw would skip the rest of startup.
+    const showErrorInProgressWindow = (message) => {
+        if (progressWindow.isDestroyed()) {
+            return;
+        }
+
+        void progressWindow.loadURL(
+            `data:text/html,${encodeURIComponent(startupErrorPage(String(message), filePaths))}`,
+        );
+        progressWindow.show();
+    };
+
+    setProgress('Creating environment…');
     const envResult = bootstrapEnv(envTemplatePath(), filePaths.envFile, {
         DATA_DIR: filePaths.base,
     });
@@ -278,6 +373,22 @@ async function run() {
         );
     }
 
+    // displayBalloon exists on Windows only; other platforms keep the tray
+    // menu as the sole discovery path.
+    function showTrayNotice() {
+        if (process.platform !== 'win32' || !tray) {
+            return;
+        }
+
+        bootLog('first-run tray notice shown');
+
+        tray.displayBalloon({
+            title: 'LacakWaskitha',
+            content:
+                'LacakWaskitha is running in the system tray. Close the window to keep monitoring, or click the tray icon to reopen it.',
+        });
+    }
+
     function buildTray() {
         tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON));
         tray.setToolTip('LacakWaskitha');
@@ -310,9 +421,9 @@ async function run() {
     }
 
     try {
-        await migrateAndSeed();
+        await migrateAndSeed(setProgress);
         bootLog('migrations and seed finished');
-        await optimize();
+        await optimize(setProgress);
         bootLog('optimize finished');
     } catch (error) {
         bootLog(`bootstrap failed: ${error.stack ?? error}`);
@@ -321,17 +432,9 @@ async function run() {
                 ? (error.stderr ?? error.message)
                 : String(error);
 
-        void app.whenReady().then(() => {
-            const window = new BrowserWindow({
-                width: 720,
-                height: 420,
-                show: false,
-            });
-            void window.loadURL(
-                `data:text/html,${encodeURIComponent(startupErrorPage(String(message), filePaths))}`,
-            );
-            window.show();
-        });
+        // The progress window is already up: show the failure inside it rather
+        // than opening a second window.
+        showErrorInProgressWindow(message);
 
         return;
     }
@@ -386,6 +489,15 @@ async function run() {
         }
 
         mainWindow.show();
+        if (!progressWindow.isDestroyed()) {
+            progressWindow.close();
+        }
+
+        // Genuinely first run: say once where the app goes when the window is
+        // closed, because closing hides it to the tray instead of quitting.
+        if (envResult.created) {
+            showTrayNotice();
+        }
 
         // A relaunch arrived while the window was still bootstrapping; the
         // reveal was deferred until now.

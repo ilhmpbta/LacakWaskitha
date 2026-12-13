@@ -5,8 +5,17 @@ import { envForChildProcess } from './envfile.mjs';
 import { appDir, paths, phpBinary } from './config.mjs';
 import { bootLog } from './logger.mjs';
 
-function runArtisan(args, envPath) {
+// Human-readable labels for the boot progress window. artisan itself answers
+// in seconds; the first launch just needs to say what it is doing.
+const STEP_LABELS = {
+    migrate: 'Running database migrations…',
+    'db:seed': 'Seeding detection rules…',
+    optimize: 'Caching configuration…',
+};
+
+function runArtisan(args, envPath, onStep) {
     bootLog(`artisan ${args.join(' ')} ...`);
+    onStep?.(STEP_LABELS[args[0]] ?? `Running artisan ${args[0]}…`);
 
     return spawnPromise(phpBinary(), ['php-cli', 'artisan', ...args], {
         cwd: appDir(),
@@ -59,16 +68,16 @@ export function ensureFirstRun() {
     }
 }
 
-export function migrateAndSeed() {
+export function migrateAndSeed(onStep) {
     const filePaths = paths();
 
     ensureFirstRun();
 
-    return runArtisan(['migrate', '--force'], filePaths.envFile).then(() =>
-        runArtisan(['db:seed', '--force'], filePaths.envFile),
+    return runArtisan(['migrate', '--force'], filePaths.envFile, onStep).then(
+        () => runArtisan(['db:seed', '--force'], filePaths.envFile, onStep),
     );
 }
 
-export function optimize() {
-    return runArtisan(['optimize'], paths().envFile);
+export function optimize(onStep) {
+    return runArtisan(['optimize'], paths().envFile, onStep);
 }
