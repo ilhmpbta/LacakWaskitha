@@ -20,12 +20,33 @@ import { bootLog } from './logger.mjs';
 
 const gotLock = app.requestSingleInstanceLock();
 
+// Closing the window keeps the app monitoring from the tray, so the normal way
+// users "reopen" the app is launching it again while the first instance still
+// holds the single-instance lock. The launcher must pull that hidden window up
+// instead of exiting silently, otherwise a relaunch looks like the app broke.
+let mainWindowRef = null;
+let pendingReveal = false;
+
+function revealRunningWindow() {
+    bootLog('second-instance signal received; revealing the running window');
+
+    if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+        mainWindowRef.show();
+        mainWindowRef.focus();
+
+        return;
+    }
+
+    pendingReveal = true;
+}
+
 const TRAY_ICON =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAO0lEQVR42mNgGAWjYLABdhFBqqBRi+hmkcDORiLRkLMIVxCNWjQCEwOtLRotggahRaNgFIyCUTAK6A0AnxykUY8CB4UAAAAASUVORK5CYII=';
 
 if (!gotLock) {
     app.quit();
 } else {
+    app.on('second-instance', revealRunningWindow);
     void run();
 }
 
@@ -316,7 +337,7 @@ async function run() {
     }
 
     void app.whenReady().then(async () => {
-        mainWindow = new BrowserWindow({
+        mainWindowRef = mainWindow = new BrowserWindow({
             width: 1360,
             height: 900,
             title: 'LacakWaskitha',
@@ -365,6 +386,13 @@ async function run() {
         }
 
         mainWindow.show();
+
+        // A relaunch arrived while the window was still bootstrapping; the
+        // reveal was deferred until now.
+        if (pendingReveal) {
+            pendingReveal = false;
+            mainWindow.focus();
+        }
 
         const settings = readSettingsFromEnv(filePaths.envFile);
 
