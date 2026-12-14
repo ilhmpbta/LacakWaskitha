@@ -29,6 +29,9 @@ class AnalyzeIncidentJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** The prefix the agent puts before its structured verdict. */
+    public const VERDICT_MARKER = 'VERDICT_JSON=';
+
     public int $tries = 3;
 
     /** @var array<int, int> */
@@ -68,13 +71,25 @@ class AnalyzeIncidentJob implements ShouldQueue
                 ->withMaxSteps(8)
                 ->asText();
 
-            $finalStatus = $this->finalStatus($response);
+            /** @var array{verdict: string, findings: list<string>, actions: list<array{action: string, verified: bool}>, recommendation: string}|null $conclusion */
+            $conclusion = $this->parseConclusion($response->text);
+            $finalStatus = $this->finalStatus($response, $conclusion);
             $this->recordSteps($run, $incident, $response, $finalStatus);
+
+            if ($conclusion !== null) {
+                // Checked after recordSteps, which is what writes the audit rows
+                // this is verified against.
+                $conclusion['actions'] = $this->verifyActions(
+                    array_column($conclusion['actions'], 'action'),
+                    $run,
+                );
+            }
 
             $incident->update(['status' => $finalStatus]);
             $run->update([
                 'status' => 'COMPLETED',
                 'final_response' => $response->text,
+                'conclusion_json' => $conclusion,
                 'provider' => 'openai',
                 'model' => $response->meta->model,
                 'total_tokens' => $response->usage->promptTokens + $response->usage->completionTokens,
@@ -207,7 +222,18 @@ class AnalyzeIncidentJob implements ShouldQueue
         return $entries;
     }
 
-    private function finalStatus(Response $response): string
+    /**
+     * Containment first: a successful block is worth more than any verdict.
+     *
+     * After that, the verdict comes from the structured answer. It used to come
+     * from a regex over the prose, which meant the same text could flip an
+     * incident from "false positive" to "needs a human" depending on phrasing.
+     * A model that returns no structured verdict is left NEW for a human rather
+     * than guessed at — closing an incident wrongly is the more expensive error.
+     *
+     * @param  array{verdict: string}|null  $conclusion
+     */
+    private function finalStatus(Response $response, ?array $conclusion): string
     {
         foreach ($response->steps as $step) {
             foreach ($step->toolResults as $result) {
@@ -217,7 +243,104 @@ class AnalyzeIncidentJob implements ShouldQueue
             }
         }
 
-        return $this->appearsFalsePositive($response->text) ? 'FALSE_POSITIVE' : 'NEW';
+        return $conclusion !== null && $conclusion['verdict'] === 'BENIGN'
+            ? 'FALSE_POSITIVE'
+            : 'NEW';
+    }
+
+    /**
+     * Parse the structured verdict the agent is asked to end with.
+     *
+     * The marker-prefixed trailer keeps the JSON findable without having to
+     * brace-match the whole answer, and anything after it is a contract
+     * violation, so it is looked for at the end rather than anywhere.
+     *
+     * @return array{verdict: string, findings: list<string>, actions: list<string>, recommendation: string}|null
+     */
+    private function parseConclusion(string $text): ?array
+    {
+        $position = strrpos($text, self::VERDICT_MARKER);
+
+        if ($position === false) {
+            return null;
+        }
+
+        $payload = trim(substr($text, $position + strlen(self::VERDICT_MARKER)));
+        $decoded = json_decode($payload, true);
+
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        $verdict = strtoupper((string) ($decoded['verdict'] ?? ''));
+        $findings = $this->stringList($decoded['findings'] ?? null);
+        $actions = $this->stringList($decoded['actions'] ?? null);
+        $recommendation = trim((string) ($decoded['recommendation'] ?? ''));
+
+        if (! in_array($verdict, ['MALICIOUS', 'BENIGN', 'INCONCLUSIVE'], true)) {
+            return null;
+        }
+
+        return [
+            'verdict' => $verdict,
+            'findings' => $findings,
+            'actions' => $actions,
+            'recommendation' => $recommendation,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function stringList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+
+            return $trimmed === '' ? [] : [$trimmed];
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_filter(array_map(
+            fn (mixed $item): string => is_scalar($item) ? trim((string) $item) : '',
+            $value,
+        ), fn (string $item): bool => $item !== ''));
+    }
+
+    /**
+     * The actions the model claims, each checked against what was actually
+     * executed.
+     *
+     * A model asserting "notified oncall" or "blocked 1.2.3.4" with no
+     * corresponding audit row is reporting something that did not happen, and
+     * that has to be visible rather than repeated back to the operator as fact.
+     *
+     * @param  list<string>  $claimed
+     * @return list<array{action: string, verified: bool}>
+     */
+    private function verifyActions(array $claimed, AgentRun $run): array
+    {
+        $executed = ToolExecutionLog::query()
+            ->where('agent_run_id', $run->id)
+            ->where('status', 'success')
+            ->pluck('tool_name')
+            ->all();
+
+        return array_map(function (string $action) use ($executed): array {
+            $verified = false;
+
+            foreach ($executed as $toolName) {
+                if (str_contains(strtolower($action), $toolName)) {
+                    $verified = true;
+                    break;
+                }
+            }
+
+            return ['action' => $action, 'verified' => $verified];
+        }, $claimed);
     }
 
     private function toolResultSucceeded(ToolResult $result): bool
@@ -225,11 +348,6 @@ class AnalyzeIncidentJob implements ShouldQueue
         $payload = is_string($result->result) ? json_decode($result->result, true) : $result->result;
 
         return is_array($payload) && ($payload['success'] ?? false) === true;
-    }
-
-    private function appearsFalsePositive(string $text): bool
-    {
-        return preg_match('/false positive|benign|not malicious|no malicious|no action required/i', $text) === 1;
     }
 
     private function thoughtFor(Step $step, ?ToolCall $toolCall): string
@@ -292,6 +410,11 @@ Investigate before deciding, using the available tools:
 - notify_oncall after containment or when human attention is required.
 
 Do not claim an action was taken unless the corresponding tool reports success. If the evidence is benign, conclude that the incident is a false positive. If you cannot complete the investigation, say so clearly.
+
+When you have finished investigating, end your reply with one line containing only this JSON and nothing after it:
+{self::VERDICT_MARKER}{"verdict":"MALICIOUS","findings":["..."],"actions":["..."],"recommendation":"..."}
+
+verdict must be one of MALICIOUS, BENIGN or INCONCLUSIVE. List in actions only the tools you actually called and that reported success. Never write anything after that line.
 PROMPT;
     }
 

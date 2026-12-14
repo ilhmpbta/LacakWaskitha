@@ -1,6 +1,13 @@
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
-import { onMounted, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
+import {
+    computed,
+    onMounted,
+    ref,
+    shallowRef,
+    type Ref,
+    type ShallowRef,
+} from 'vue';
 
 declare global {
     interface Window {
@@ -12,10 +19,21 @@ declare global {
 let echoInstance: Echo<'reverb'> | null = null;
 
 const echoRef = shallowRef<Echo<'reverb'> | null>(null);
-const isConnected = ref(false);
+
+/**
+ * Where the socket actually is. A boolean could not distinguish "not attempted
+ * yet" from "tried and failed", which is the difference between a page that is
+ * still loading and a page that will never update — and that ambiguity is what
+ * made a silent outage look like a working app.
+ */
+export type ConnectionState = 'connecting' | 'live' | 'offline';
+
+const connectionState = ref<ConnectionState>('connecting');
+const isConnected = computed(() => connectionState.value === 'live');
 
 export interface UseEchoReturn {
     echo: ShallowRef<Echo<'reverb'> | null>;
+    connectionState: Ref<ConnectionState>;
     isConnected: Ref<boolean>;
 }
 
@@ -35,25 +53,26 @@ export function useEcho(): UseEchoReturn {
                 enabledTransports: ['ws', 'wss'],
             });
 
-            echoInstance.connector?.pusher.connection.bind('connected', () => {
-                isConnected.value = true;
+            const connection = echoInstance.connector?.pusher.connection;
+
+            connection?.bind('connected', () => {
+                connectionState.value = 'live';
             });
-            echoInstance.connector?.pusher.connection.bind(
-                'disconnected',
-                () => {
-                    isConnected.value = false;
-                },
-            );
-            echoInstance.connector?.pusher.connection.bind(
-                'unavailable',
-                () => {
-                    isConnected.value = false;
-                },
-            );
+            connection?.bind('disconnected', () => {
+                connectionState.value = 'connecting';
+            });
+            // 'unavailable' is pusher's name for "retrying will not help" — the
+            // server is unreachable, as opposed to briefly interrupted.
+            connection?.bind('unavailable', () => {
+                connectionState.value = 'offline';
+            });
+            connection?.bind('failed', () => {
+                connectionState.value = 'offline';
+            });
         }
 
         echoRef.value = echoInstance;
     });
 
-    return { echo: echoRef, isConnected };
+    return { echo: echoRef, connectionState, isConnected };
 }

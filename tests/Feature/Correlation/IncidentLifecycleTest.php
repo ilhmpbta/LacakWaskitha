@@ -49,7 +49,45 @@ class IncidentLifecycleTest extends TestCase
         $incident = $this->createIncident();
 
         Prism::fake([
+            TextResponseFake::make()->withText(
+                'Investigation complete.'
+                ."\n\n"
+                .AnalyzeIncidentJob::VERDICT_MARKER
+                .'{"verdict":"MALICIOUS","findings":["repeated failures"],"actions":[],"recommendation":"Escalate."}'
+            ),
+        ]);
+
+        (new AnalyzeIncidentJob($incident->incident_id))->handle();
+
+        $this->assertSame('NEW', $incident->fresh()?->status);
+    }
+
+    public function test_prose_that_reads_like_a_false_positive_does_not_close_the_incident(): void
+    {
+        $incident = $this->createIncident();
+
+        // No structured verdict. The status used to come from regexing this
+        // sentence, which let phrasing decide an incident's outcome.
+        Prism::fake([
             TextResponseFake::make()->withText('This is a false positive.'),
+        ]);
+
+        (new AnalyzeIncidentJob($incident->incident_id))->handle();
+
+        $this->assertSame('NEW', $incident->fresh()?->status);
+    }
+
+    public function test_a_structured_benign_verdict_closes_the_incident(): void
+    {
+        $incident = $this->createIncident();
+
+        Prism::fake([
+            TextResponseFake::make()->withText(
+                'Benign.'
+                ."\n\n"
+                .AnalyzeIncidentJob::VERDICT_MARKER
+                .'{"verdict":"BENIGN","findings":["no failed attempts"],"actions":[],"recommendation":"Close."}'
+            ),
         ]);
 
         (new AnalyzeIncidentJob($incident->incident_id))->handle();

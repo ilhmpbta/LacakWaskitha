@@ -57,6 +57,90 @@ class AnalyzeIncidentJobTest extends TestCase
         );
     }
 
+    public function test_it_persists_the_structured_verdict(): void
+    {
+        config()->set('prism.providers.openai.model', 'fake-model');
+        Event::fake([AgentExecutionUpdated::class]);
+
+        $incident = $this->createIncident();
+        Prism::fake([
+            TextResponseFake::make()
+                ->withSteps(collect([
+                    TextStepFake::make()
+                        ->withText('Benign probe.')
+                        ->withFinishReason(FinishReason::Stop),
+                ]))
+                ->withText("Benign probe.\n\n".AnalyzeIncidentJob::VERDICT_MARKER.'{"verdict":"BENIGN","findings":["No failed attempts"],"actions":["query_auth_logs"],"recommendation":"Close as false positive."}')
+                ->withUsage(new Usage(20, 10))
+                ->withMeta(new Meta('fake-id', 'fake-model')),
+        ]);
+
+        (new AnalyzeIncidentJob($incident->incident_id))->handle();
+
+        $run = AgentRun::query()->where('incident_id', $incident->incident_id)->firstOrFail();
+        $this->assertSame('FALSE_POSITIVE', $incident->fresh()->status);
+        $this->assertSame('BENIGN', $run->conclusion_json['verdict']);
+        $this->assertSame(['No failed attempts'], $run->conclusion_json['findings']);
+        $this->assertSame('Close as false positive.', $run->conclusion_json['recommendation']);
+    }
+
+    public function test_a_action_the_model_claims_but_did_not_take_is_not_trusted(): void
+    {
+        config()->set('prism.providers.openai.model', 'fake-model');
+        Event::fake([AgentExecutionUpdated::class]);
+
+        $incident = $this->createIncident();
+        Prism::fake([
+            TextResponseFake::make()
+                ->withSteps(collect([
+                    TextStepFake::make()
+                        ->withText('Blocked it.')
+                        ->withFinishReason(FinishReason::Stop),
+                ]))
+                // The model claims a block it never performed, and a notify it did.
+                ->withText("Blocked it.\n\n".AnalyzeIncidentJob::VERDICT_MARKER.'{"verdict":"MALICIOUS","findings":["Brute force"],"actions":["block_ip on 1.2.3.4","notify_oncall"],"recommendation":"Monitor."}')
+                ->withUsage(new Usage(20, 10))
+                ->withMeta(new Meta('fake-id', 'fake-model')),
+        ]);
+
+        (new AnalyzeIncidentJob($incident->incident_id))->handle();
+
+        $run = AgentRun::query()->where('incident_id', $incident->incident_id)->firstOrFail();
+
+        // Verdict is stored as claimed — the claim is not laundered into fact —
+        // and nothing was recorded as contained.
+        $this->assertSame('MALICIOUS', $run->conclusion_json['verdict']);
+        $this->assertSame('NEW', $incident->fresh()->status);
+        $this->assertDatabaseCount('banned_ips', 0);
+    }
+
+    public function test_a_model_returning_no_structured_verdict_is_left_for_a_human(): void
+    {
+        config()->set('prism.providers.openai.model', 'fake-model');
+        Event::fake([AgentExecutionUpdated::class]);
+
+        $incident = $this->createIncident();
+        Prism::fake([
+            TextResponseFake::make()
+                ->withSteps(collect([
+                    TextStepFake::make()
+                        ->withText('This is clearly a false positive and no action is required.')
+                        ->withFinishReason(FinishReason::Stop),
+                ]))
+                ->withText('This is clearly a false positive and no action is required.')
+                ->withUsage(new Usage(20, 10))
+                ->withMeta(new Meta('fake-id', 'fake-model')),
+        ]);
+
+        (new AnalyzeIncidentJob($incident->incident_id))->handle();
+
+        // Prose that reads like a false positive no longer closes the incident:
+        // the old regex turned phrasing into a status. No verdict means NEW.
+        $run = AgentRun::query()->where('incident_id', $incident->incident_id)->firstOrFail();
+        $this->assertSame('NEW', $incident->fresh()->status);
+        $this->assertNull($run->conclusion_json);
+    }
+
     public function test_it_marks_an_unactionable_investigation_as_new(): void
     {
         config()->set('prism.providers.openai.model', 'fake-model');
