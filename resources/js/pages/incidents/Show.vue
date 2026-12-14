@@ -18,10 +18,25 @@ const props = defineProps<{
     runStatus?: string | null;
     runError?: string | null;
     finalResponse?: string | null;
+    conclusion?: {
+        verdict: string;
+        findings: string[];
+        actions: Array<{ action: string; verified: boolean }>;
+        recommendation: string;
+    } | null;
 }>();
 
 const streamStatus = ref<IncidentStatus>(props.incident.status);
 const liveSteps = ref<AgentStep[]>([...props.steps]);
+
+const verdictTone = computed<string>(
+    () =>
+        ({
+            MALICIOUS: 'border-rose-500/30 bg-rose-500/15 text-rose-300',
+            BENIGN: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+            INCONCLUSIVE: 'border-amber-500/30 bg-amber-500/15 text-amber-300',
+        })[props.conclusion?.verdict ?? ''] ?? 'border-border bg-card',
+);
 
 const incidentSeverity = computed(() => props.incident.severity);
 const incidentStatus = computed(() => streamStatus.value);
@@ -143,6 +158,80 @@ function handleStepsChange(steps: AgentStep[]): void {
                 class="rounded-xl border border-border bg-card p-4 text-sm leading-relaxed whitespace-pre-wrap"
             >
                 {{ props.finalResponse }}
+            </div>
+        </div>
+
+        <!-- Structured verdict -->
+        <div v-if="props.conclusion" class="space-y-4">
+            <div class="flex items-center gap-2 border-b border-border pb-2">
+                <Bot class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <h2
+                    class="text-xs font-medium tracking-wider text-muted-foreground uppercase"
+                >
+                    Verdict
+                </h2>
+                <span
+                    class="ml-auto rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                    :class="verdictTone"
+                >
+                    {{ props.conclusion.verdict }}
+                </span>
+            </div>
+            <div
+                class="rounded-xl border border-border bg-card p-4 text-sm leading-relaxed"
+            >
+                <p
+                    class="mb-2 text-xs tracking-wider text-muted-foreground uppercase"
+                >
+                    Findings
+                </p>
+                <ul class="mb-4 list-disc space-y-1 pl-5">
+                    <li
+                        v-for="(finding, i) in props.conclusion.findings"
+                        :key="i"
+                    >
+                        {{ finding }}
+                    </li>
+                </ul>
+
+                <p
+                    class="mb-2 text-xs tracking-wider text-muted-foreground uppercase"
+                >
+                    Actions
+                </p>
+                <ul class="mb-4 space-y-1">
+                    <li
+                        v-for="(action, i) in props.conclusion.actions"
+                        :key="i"
+                        class="flex items-start gap-2"
+                    >
+                        <span
+                            class="mt-0.5 shrink-0"
+                            :class="
+                                action.verified
+                                    ? 'text-emerald-500'
+                                    : 'text-rose-500'
+                            "
+                            >{{ action.verified ? '✓' : '✗' }}</span
+                        >
+                        <span>{{ action.action }}</span>
+                        <span
+                            v-if="!action.verified"
+                            class="text-[11px] text-muted-foreground"
+                            >— claimed, but no tool in this run succeeded with
+                            that name</span
+                        >
+                    </li>
+                </ul>
+
+                <p
+                    class="mb-2 text-xs tracking-wider text-muted-foreground uppercase"
+                >
+                    Recommendation
+                </p>
+                <p class="whitespace-pre-wrap">
+                    {{ props.conclusion.recommendation }}
+                </p>
             </div>
         </div>
 

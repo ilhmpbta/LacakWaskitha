@@ -97,7 +97,7 @@ final class SocPresenter
     /**
      * The run's outcome, so a failure can be shown instead of an empty stream.
      *
-     * @return array{runStatus: string|null, runError: string|null, finalResponse: string|null}
+     * @return array{runStatus: string|null, runError: string|null, finalResponse: string|null, conclusion: array<string, mixed>|null}
      */
     public static function agentRunOutcome(?AgentRun $run): array
     {
@@ -107,6 +107,7 @@ final class SocPresenter
             // The verdict the agent exists to produce. Until it reached the page
             // the operator saw the tool calls and never the conclusion.
             'finalResponse' => $run?->final_response,
+            'conclusion' => $run?->conclusion_json,
         ];
     }
 
