@@ -38,7 +38,21 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
+            // Milliseconds a writer waits for the database lock before giving up.
+            // SQLite has exactly one writer, so the ingest API accepting a batch and
+            // the queue worker writing it out contend for the same handle.
+            //
+            // Left null, this falls back to whatever the SQLite build defaults to,
+            // which is neither short nor predictable: on a live host a contended
+            // write hung for over a minute before erroring, so an HTTP client gave
+            // up long before the database did and the request failed at the client
+            // with a timeout rather than the database with an error. The same host
+            // logged 41 "database is locked" errors during a log backfill.
+            //
+            // Ten seconds is deliberately the same window the shipper waits on its
+            // writes, so a request either completes inside that window or both sides
+            // give up at the same moment.
+            'busy_timeout' => env('DB_BUSY_TIMEOUT', 10000),
             'journal_mode' => null,
             'synchronous' => null,
             'transaction_mode' => 'DEFERRED',

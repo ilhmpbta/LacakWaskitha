@@ -3,11 +3,29 @@
 namespace App\Services\LogIngestion\Parsers;
 
 use App\DataObjects\NormalizedLogDTO;
+use App\Services\LogIngestion\ExploitPathMatcher;
 use App\Services\LogIngestion\LogParserInterface;
+use App\Services\LogIngestion\SensitivePathMatcher;
 use Illuminate\Support\Str;
 
 class NginxLogParser implements LogParserInterface
 {
+    /** @var list<string> */
+    private const SQLI_PATTERNS = [
+        'union select',
+        'union all select',
+        'or 1=1',
+        "or '1'='1",
+        'or "1"="1"',
+        'sleep(',
+        'benchmark(',
+        'information_schema',
+        'into outfile',
+        'load_file(',
+        'xp_cmdshell',
+        'drop table',
+    ];
+
     public function sourceType(): string
     {
         return 'nginx';
@@ -44,16 +62,59 @@ class NginxLogParser implements LogParserInterface
 
             if (preg_match('/"([A-Z]+)\s+(\S+)\s+HTTP\/[\d.]+"\s+(\d{3})/', $line, $request)) {
                 $status = (int) $request[3];
-                $eventType = $status >= 400 ? 'HTTP_ERROR' : 'HTTP_REQUEST';
+                $path = $request[2];
+                $decodedPath = rawurldecode($path);
+                $lowerPath = strtolower($decodedPath);
+                $userAgent = '';
+
+                if (preg_match('/"([^"]*)"\s*$/', $line, $agent)) {
+                    $userAgent = $agent[1];
+                }
+
+                $isSqlAttempt = str_contains($lowerPath, 'union select')
+                    || str_contains($lowerPath, 'or 1=1')
+                    || str_contains($lowerPath, 'sleep(')
+                    || str_contains($lowerPath, 'benchmark(')
+                    || $this->containsSqlInjectionPattern($lowerPath);
+
+                $isScanner = preg_match(
+                    '/(?:nikto|sqlmap|dirbuster|masscan|zgrab|nmap|nuclei)/i',
+                    $userAgent,
+                ) === 1;
+
+                $isExploitAttempt = (new ExploitPathMatcher)->matches($decodedPath);
+
+                $eventType = match (true) {
+                    // An exploitation attempt outranks everything else it might
+                    // also look like: a scanner firing an Exchange RCE payload is
+                    // not a 404, whatever the response code happens to be.
+                    $isExploitAttempt => 'EXPLOIT_PATH',
+                    $isSqlAttempt => 'SQLI_ATTEMPT',
+                    $isScanner => 'SCANNER_UA',
+                    $status === 401 => 'HTTP_401',
+                    $status === 403 => 'HTTP_403',
+                    (new SensitivePathMatcher)->matches($decodedPath) && $status >= 400 => 'PATH_PROBE',
+                    (new SensitivePathMatcher)->matches($decodedPath) && $status >= 200 && $status < 400 => 'DORK_HIT',
+                    $status === 404 => 'HTTP_404',
+                    $status >= 400 => 'HTTP_ERROR',
+                    default => 'HTTP_REQUEST',
+                };
                 $severity = match (true) {
+                    $eventType === 'EXPLOIT_PATH' => 'CRITICAL',
+                    $eventType === 'DORK_HIT' => 'CRITICAL',
+                    ($eventType === 'SQLI_ATTEMPT'
+                        || $eventType === 'SCANNER_UA'
+                        || $status === 401
+                        || $status === 403) => 'HIGH',
                     $status >= 500 => 'HIGH',
                     $status >= 400 => 'MEDIUM',
                     default => 'LOW',
                 };
                 $metadata = [
                     'method' => $request[1],
-                    'path' => $request[2],
+                    'path' => $path,
                     'status' => $status,
+                    'user_agent' => $userAgent,
                 ];
             }
 
@@ -73,5 +134,37 @@ class NginxLogParser implements LogParserInterface
             raw_message: $rawLine,
             metadata: $metadata,
         );
+    }
+
+    /**
+     * SQL-injection signatures.
+     *
+     * A bare apostrophe used to be treated as an attempt — which made any URL
+     * containing one (/search?q=don't, any JSON-ish path) a HIGH-severity SQLi
+     * incident, and with the rule at threshold 2 it took two of them. Every
+     * pattern below is multi-character SQL syntax that does not occur in an
+     * ordinary URL, which is the only reason it is safe to match on.
+     *
+     * Percent-encoded quotes need no separate entry: the path is decoded before
+     * this runs, so %27 arrives as ' and is matched like any other.
+     *
+     * @param  list<string>  $patterns
+     */
+    private function containsSqlInjectionPattern(string $lowerPath, array $patterns = self::SQLI_PATTERNS): bool
+    {
+        // Query strings encode spaces as + as often as %20, and a payload written
+        // 1+OR+1=1 or 1+UNION+SELECT is the same attack as one written with
+        // %20. The path is rawurldecoded above, which turns %20 into a space but
+        // leaves + alone, so normalise it here or those variants walk straight
+        // past the patterns.
+        $normalized = str_replace('+', ' ', $lowerPath);
+
+        foreach ($patterns as $pattern) {
+            if (str_contains($lowerPath, $pattern) || str_contains($normalized, $pattern)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

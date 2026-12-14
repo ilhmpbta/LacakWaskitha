@@ -4,6 +4,7 @@ namespace App\Services\LogIngestion;
 
 use App\DataObjects\NormalizedLogDTO;
 use App\Services\LogIngestion\Parsers\AuthLogParser;
+use App\Services\LogIngestion\Parsers\LaravelLogParser;
 use App\Services\LogIngestion\Parsers\NginxLogParser;
 use App\Services\LogIngestion\Parsers\SyslogParser;
 use Illuminate\Support\Str;
@@ -22,6 +23,7 @@ class LogParserManager
         $this->register('system_log', $syslogParser);
         $this->register('syslog', $syslogParser);
         $this->register('kern', $syslogParser);
+        $this->register('laravel_log', new LaravelLogParser);
     }
 
     public function register(string $sourceType, LogParserInterface $parser): void
