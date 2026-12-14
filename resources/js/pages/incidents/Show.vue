@@ -6,6 +6,7 @@ import IncidentTimeline, {
 } from '@/components/soc/IncidentTimeline.vue';
 import SeverityBadge from '@/components/soc/SeverityBadge.vue';
 import IncidentBadge from '@/components/soc/IncidentBadge.vue';
+import ConnectionIndicator from '@/components/soc/ConnectionIndicator.vue';
 import { Bot, Clock } from '@lucide/vue';
 import type { AgentStep } from '@/composables/useIncidentStream';
 import type { IncidentStatus, IncidentTriggeredData } from '@/types/soc';
@@ -158,6 +159,7 @@ function handleStepsChange(steps: AgentStep[]): void {
                     >
                         AI Agent Execution Stream
                     </h2>
+                    <ConnectionIndicator class="ml-auto" />
                 </div>
                 <div class="rounded-xl border border-border bg-card p-4">
                     <AgentThoughtStream

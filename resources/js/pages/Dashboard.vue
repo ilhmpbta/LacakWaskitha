@@ -8,6 +8,7 @@ import IncidentTable, {
 import SeverityDonut from '@/components/soc/charts/SeverityDonut.vue';
 import IngestionRateChart from '@/components/soc/charts/IngestionRateChart.vue';
 import AttackMap from '@/components/soc/AttackMap.vue';
+import ConnectionIndicator from '@/components/soc/ConnectionIndicator.vue';
 import { ShieldAlert, Terminal, Activity, Server, Zap } from '@lucide/vue';
 import { useSocChannel } from '@/composables/useSocChannel';
 import type {
@@ -119,9 +120,7 @@ const severityDistribution = computed(() => {
                             >Live Log Stream</span
                         >
                     </div>
-                    <span
-                        class="h-2 w-2 animate-ping rounded-full bg-emerald-500 motion-reduce:animate-none"
-                    />
+                    <ConnectionIndicator />
                 </div>
                 <div
                     class="flex-1 overflow-hidden rounded-lg border border-soc-terminal-border bg-soc-terminal-bg"
