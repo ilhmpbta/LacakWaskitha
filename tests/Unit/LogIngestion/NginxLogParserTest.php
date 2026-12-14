@@ -73,6 +73,31 @@ class NginxLogParserTest extends TestCase
                 'eventType' => 'HTTP_REQUEST',
                 'severity' => 'LOW',
             ],
+            'active exploitation attempt' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /owa/(X(A))/:%E2%80%9D,1)%E2%80%A8r.Write(NEMESIIS-R) HTTP/1.1" 403 162 "-" "nemesiis-go"',
+                'eventType' => 'EXPLOIT_PATH',
+                'severity' => 'CRITICAL',
+            ],
+            'path traversal attempt' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /static/..%2f..%2f..%2fetc/passwd HTTP/1.1" 403 162 "-" "curl/8.0"',
+                'eventType' => 'EXPLOIT_PATH',
+                'severity' => 'CRITICAL',
+            ],
+            'known rce gadget' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php HTTP/1.1" 404 20 "-" "python-requests/2.31"',
+                'eventType' => 'EXPLOIT_PATH',
+                'severity' => 'CRITICAL',
+            ],
+            'an ordinary path is not an exploit attempt' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /api/v1/incidents?page=2 HTTP/1.1" 200 900 "-" "Mozilla/5.0"',
+                'eventType' => 'HTTP_REQUEST',
+                'severity' => 'LOW',
+            ],
+            'a traversal-looking word in a query is not traversal' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /search?q=how+to+use+../+in+git HTTP/1.1" 200 300 "-" "Mozilla/5.0"',
+                'eventType' => 'HTTP_REQUEST',
+                'severity' => 'LOW',
+            ],
             'plus signs alone are not an injection' => [
                 'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /search?q=c%2B%2B+tutorial HTTP/1.1" 200 512 "-" "Mozilla/5.0"',
                 'eventType' => 'HTTP_REQUEST',
@@ -83,8 +108,17 @@ class NginxLogParserTest extends TestCase
                 'eventType' => 'PATH_PROBE',
                 'severity' => 'MEDIUM',
             ],
-            'sensitive file success' => [
+            // Traversal reaching a sensitive file: the response succeeds, so a
+            // DORK_HIT ("something sensitive was exposed") is true, but the
+            // request is a traversal payload and that outranks it. EXPLOIT_PATH
+            // wins deliberately.
+            'sensitive file reached via traversal' => [
                 'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /%2e%2e/.env HTTP/1.1" 200 20 "-" "curl/8.0"',
+                'eventType' => 'EXPLOIT_PATH',
+                'severity' => 'CRITICAL',
+            ],
+            'sensitive file success' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /.env HTTP/1.1" 200 20 "-" "curl/8.0"',
                 'eventType' => 'DORK_HIT',
                 'severity' => 'CRITICAL',
             ],

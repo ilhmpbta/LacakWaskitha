@@ -3,6 +3,7 @@
 namespace App\Services\LogIngestion\Parsers;
 
 use App\DataObjects\NormalizedLogDTO;
+use App\Services\LogIngestion\ExploitPathMatcher;
 use App\Services\LogIngestion\LogParserInterface;
 use App\Services\LogIngestion\SensitivePathMatcher;
 use Illuminate\Support\Str;
@@ -81,7 +82,13 @@ class NginxLogParser implements LogParserInterface
                     $userAgent,
                 ) === 1;
 
+                $isExploitAttempt = (new ExploitPathMatcher)->matches($decodedPath);
+
                 $eventType = match (true) {
+                    // An exploitation attempt outranks everything else it might
+                    // also look like: a scanner firing an Exchange RCE payload is
+                    // not a 404, whatever the response code happens to be.
+                    $isExploitAttempt => 'EXPLOIT_PATH',
                     $isSqlAttempt => 'SQLI_ATTEMPT',
                     $isScanner => 'SCANNER_UA',
                     $status === 401 => 'HTTP_401',
@@ -93,6 +100,7 @@ class NginxLogParser implements LogParserInterface
                     default => 'HTTP_REQUEST',
                 };
                 $severity = match (true) {
+                    $eventType === 'EXPLOIT_PATH' => 'CRITICAL',
                     $eventType === 'DORK_HIT' => 'CRITICAL',
                     ($eventType === 'SQLI_ATTEMPT'
                         || $eventType === 'SCANNER_UA'

@@ -22,6 +22,7 @@ class RuleSeederTest extends TestCase
             'AUTH_EVENT',
             'HTTP_REQUEST',
             'HTTP_ERROR',
+            'EXPLOIT_PATH',
             'HTTP_404',
             'HTTP_401',
             'HTTP_403',

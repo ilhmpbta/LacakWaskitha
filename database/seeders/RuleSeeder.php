@@ -63,6 +63,19 @@ class RuleSeeder extends Seeder
             ],
             // Twenty HTTP errors in one minute indicate an error storm or endpoint probing.
             [
+                'rule_id' => 'RULE-EXPLOIT-01',
+                'name' => 'Active Exploitation Attempt',
+                'severity' => 'CRITICAL',
+                'event_type' => 'EXPLOIT_PATH',
+                'log_type' => 'application_log',
+                // 5 in 60 seconds: the source this was calibrated against fires
+                // 25-29 payloads a minute, so it trips on a genuine burst while
+                // a single probe stays invisible.
+                'threshold' => 5,
+                'window_seconds' => 60,
+                'is_active' => true,
+            ],
+            [
                 'rule_id' => 'RULE-HTTP-01',
                 'name' => 'HTTP Error Storm',
                 'severity' => 'MEDIUM',
