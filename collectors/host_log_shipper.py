@@ -64,6 +64,12 @@ DEFAULT_STATE_PATH = Path(__file__).with_name("shipper-state.json")
 SYSLOG_STAMP = re.compile(r"^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})")
 # Nginx access-log timestamps: 14/Dec/2026:03:48:10 +0000.
 NGINX_STAMP = re.compile(r"\[(\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}\s+[+-]\d{4})]")
+# journald / rsyslog high-precision leading timestamps, which is what a line
+# written by `logger` on a modern Debian/Ubuntu host actually looks like:
+# "2026-12-14T06:50:11.911277+00:00". Without this, every such line ships with
+# no timestamp and the server stamps it with now(), so a file's whole history
+# lands inside one correlation window and threshold rules fire spuriously.
+JOURNALD_STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))")
 
 STOP = threading.Event()
 
@@ -114,6 +120,11 @@ def parse_timestamp(line: str, year: int | None = None) -> str | None:
         except ValueError:
             return None
 
+    # Already-ISO timestamps need no guessing at all, so take them verbatim.
+    match = JOURNALD_STAMP.match(line)
+    if match:
+        return _iso_datetime(match.group(1))
+
     match = SYSLOG_STAMP.match(line)
     if match:
         # Syslog timestamps carry no year; the current year is the best guess.
@@ -128,7 +139,28 @@ def parse_timestamp(line: str, year: int | None = None) -> str | None:
 
 
 def _iso(stamp: datetime) -> str:
-    return stamp.isoformat().replace("+00:00", "Z")
+    # timespec is explicit: datetime.isoformat() silently drops a zero
+    # microsecond field, so timestamps would alternate between two shapes for no
+    # reason a reader could predict.
+    return stamp.isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _iso_datetime(value: str) -> str | None:
+    """Normalise an already-ISO timestamp to a Z-suffixed UTC string."""
+    text = value.strip()
+
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+
+    try:
+        stamp = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+
+    return _iso(stamp.astimezone(timezone.utc))
 
 
 def build_event(host: str, source: str, line: str, year: int | None = None) -> dict[str, str]:
@@ -313,7 +345,7 @@ class Shipper:
         sender=None,
         state_path: Path = DEFAULT_STATE_PATH,
         interval: float = 5.0,
-        concurrency: int = 4,
+        concurrency: int = 2,
         max_bytes: int = 8 * 1024 * 1024,
         timeout: int = 10,
         dry_run: bool = False,
@@ -382,9 +414,18 @@ class Shipper:
             for index, future in enumerate(futures):
                 try:
                     status, _body = future.result()
-                except Exception as error:  # network-level failure
+                except Exception as error:  # transport-level failure
                     status = 599
-                    LOG.debug("send raised for %s #%d: %s", tail.path, read.lines[index][0], error)
+                    # Logged at WARNING, not DEBUG: a suppressed exception here is
+                    # what made a total shipping outage look like an empty SOC.
+                    LOG.warning(
+                        "send raised for %s line %d (%s): %s: %s",
+                        tail.path,
+                        read.lines[index][0],
+                        line_identity(tail.path, read.lines[index][0]),
+                        type(error).__name__,
+                        error,
+                    )
                 statuses.append(status)
 
         shipped = 0
@@ -399,8 +440,16 @@ class Shipper:
             if 200 <= status < 300:
                 continue
             failed += 1
+            # 599 means "the request never produced a response" (connection
+            # refused, DNS, TLS, timeout) rather than an HTTP status, so say so
+            # instead of printing a port number that was never used.
+            detail = "transport failure (see the raised warning above)" if status == 599 else f"HTTP {status}"
             LOG.warning(
-                "send failed for %s #%d: HTTP %s", tail.path, read.lines[index][0], status
+                "send failed for %s line %d (%s): %s",
+                tail.path,
+                read.lines[index][0],
+                line_identity(tail.path, read.lines[index][0]),
+                detail,
             )
 
         self.sent_total += shipped
@@ -419,7 +468,13 @@ class Shipper:
 
             progressed = True
             shipped, _failed = self._send_batch(tail, read)
-            tail.commit(read, up_to=shipped)
+
+            # Commit only what shipped. Committing nothing at all on a total
+            # failure matters for more than the offset: commit() also records the
+            # file's inode, and stamping an inode we have not consumed would hide
+            # a rotation that happened in the meantime.
+            if shipped or self.dry_run:
+                tail.commit(read, up_to=shipped)
 
             if shipped < len(read.lines):
                 LOG.warning(
@@ -537,7 +592,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--interval", type=float, default=5.0, help="seconds between polls (default: %(default)s)"
     )
     parser.add_argument(
-        "--concurrency", type=int, default=4, help="parallel sends per batch (default: %(default)s)"
+        # Two, not four: the SOC writes to SQLite, which serialises writers, so
+        # extra parallelism produces lock contention and request timeouts rather
+        # than throughput. Raise it only against a database that takes concurrent
+        # writers.
+        "--concurrency", type=int, default=2, help="parallel sends per batch (default: %(default)s)"
     )
     parser.add_argument(
         "--max-bytes",
