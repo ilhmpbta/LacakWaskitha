@@ -32,12 +32,22 @@ class RecordingSender:
         self.status = status
         self.fail_from = fail_from
         self.events: list[dict] = []
+        self.calls: list[dict] = []
 
     def __call__(self, event: dict) -> tuple[int, str]:
+        self.calls.append(dict(event))
         self.events.append(event)
-        if self.fail_from is not None and len(self.events) >= self.fail_from:
+        if self.fail_from is not None and len(self.calls) >= self.fail_from:
             return 500, "boom"
         return self.status, "accepted"
+
+
+class ExplodingSender(RecordingSender):
+    """A sender that raises, the way a connection timeout does."""
+
+    def __call__(self, event: dict):  # type: ignore[override]
+        self.calls.append(dict(event))
+        raise TimeoutError("timed out reading response after 10 seconds")
 
 
 AUTH_FAILED = (
@@ -80,6 +90,98 @@ class SourceResolutionTest(unittest.TestCase):
             resolve_source("mysql-slow-query.log")
 
 
+class TimestampExtractionTest(unittest.TestCase):
+    """A line's own timestamp is what keeps correlation windows honest."""
+
+    def test_journald_style_leading_timestamp_is_used(self):
+        # What `logger` writes on a modern Debian/Ubuntu host, and what a
+        # rsyslog high-precision auth.log actually contains.
+        line = (
+            "2026-12-14T06:50:11.911277+00:00 pbkk-login sshd: "
+            "Failed password for root from 92.118.39.77 port 44076 ssh2"
+        )
+        self.assertEqual(
+            parse_timestamp(line), "2026-12-14T06:50:11.911277Z"
+        )
+
+    def test_journald_style_offset_is_converted_to_utc(self):
+        line = (
+            "2026-12-14T13:50:11.900000+07:00 host sshd: "
+            "Failed password for root from 1.2.3.4 port 22 ssh2"
+        )
+        self.assertEqual(parse_timestamp(line), "2026-12-14T06:50:11.900000Z")
+
+    def test_a_z_suffix_is_preserved(self):
+        self.assertEqual(
+            parse_timestamp("2026-12-14T06:50:11Z host sshd: test"),
+            "2026-12-14T06:50:11.000000Z",
+        )
+
+    def test_microseconds_do_not_break_the_parse(self):
+        stamp = parse_timestamp("2026-12-14T06:50:11.123456Z host sshd: test")
+        self.assertEqual(stamp, "2026-12-14T06:50:11.123456Z")
+
+    def test_a_backfill_line_gets_its_own_time_not_now(self):
+        """The regression this guards: without journald support every historical
+        line shipped with no timestamp, the server stamped it with now(), and a
+        whole day of log history collapsed into one correlation window."""
+        line = (
+            "2026-12-14T02:11:09.000000+00:00 pbkk-login sshd: "
+            "Failed password for root from 92.118.39.77 port 44076 ssh2"
+        )
+        event = build_event("pbkk-login", "auth.log", line)
+        self.assertEqual(event["timestamp"], "2026-12-14T02:11:09.000000Z")
+
+
+class TransportFailureVisibilityTest(unittest.TestCase):
+    """A total outage must say why, not just report a bare status."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "auth.log"
+
+    def shipper_with(self, sender):
+        return Shipper(
+            url="http://soc.invalid",
+            token="secret",
+            host="h",
+            tails=[FileTail(str(self.path), "auth.log")],
+            sender=sender,
+            state_path=Path(self.directory.name) / "state.json",
+        )
+
+    def test_a_raised_send_is_reported_as_a_transport_failure(self):
+        self.path.write_text("one\n")
+        sender = ExplodingSender()
+        shipper = self.shipper_with(sender)
+
+        with self.assertLogs("host_log_shipper", level="WARNING") as logged:
+            shipper.poll_once()
+
+        combined = "\n".join(logged.output)
+        # The exception type and message both have to reach the log.
+        self.assertIn("TimeoutError", combined)
+        self.assertIn("timed out reading response", combined)
+        self.assertNotIn("HTTP 599", combined)
+        self.assertEqual(shipper.sent_total, 0)
+        self.assertEqual(shipper.failed_total, 1)
+
+    def test_nothing_shipped_means_nothing_committed(self):
+        self.path.write_text("one\ntwo\n")
+        tail_sender = ExplodingSender()
+        shipper = self.shipper_with(tail_sender)
+        tail = shipper.tails[0]
+
+        shipper.poll_once()
+
+        # The offset must not move, and — the subtle part — the inode must not be
+        # recorded either, or a rotation that happened in the meantime is hidden.
+        self.assertEqual(tail.offset, 0)
+        self.assertEqual(tail.line_number, 0)
+        self.assertIsNone(tail.inode)
+
+
 class EventBuildingTest(unittest.TestCase):
     def test_auth_line_becomes_host_source_payload(self):
         event = build_event("auth-srv-01", "auth.log", AUTH_FAILED)
@@ -96,7 +198,7 @@ class EventBuildingTest(unittest.TestCase):
 
     def test_nginx_timestamp_keeps_the_offset(self):
         event = build_event("web", "nginx.access.log", NGINX_ACCESS)
-        self.assertEqual(event["timestamp"], "2026-12-14T03:48:10Z")
+        self.assertEqual(event["timestamp"], "2026-12-14T03:48:10.000000Z")
 
     def test_a_line_without_a_timestamp_sends_no_timestamp(self):
         event = build_event("web", "auth.log", "not a log line at all")
