@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { Clock, ShieldAlert } from '@lucide/vue';
 import type { IncidentStatus, Severity } from '@/types/soc';
 import IncidentBadge from './IncidentBadge.vue';
 import SeverityBadge from './SeverityBadge.vue';
+import MarkdownRenderer from './MarkdownRenderer.vue';
 
 export interface TimelineEvent {
     id: string;
@@ -63,9 +63,10 @@ const props = defineProps<{
                     </div>
                 </div>
 
-                <p class="text-xs leading-relaxed text-foreground">
-                    {{ event.description }}
-                </p>
+                <!-- The agent's own events are markdown, so the timeline renders through the
+                     same sanitising path rather than showing ## literals beside the
+                     prose the correlation engine emits, which needs no rendering. -->
+                <MarkdownRenderer :content="event.description" />
 
                 <div
                     v-if="event.actor"
