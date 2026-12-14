@@ -144,6 +144,18 @@ class RuleSeeder extends Seeder
                 'window_seconds' => 300,
                 'is_active' => true,
             ],
+            [
+                'rule_id' => 'RULE-HTTP-02',
+                'name' => 'Endpoint Enumeration via Repeated Not Found',
+                'severity' => 'MEDIUM',
+                'event_type' => 'HTTP_404',
+                'log_type' => 'application_log',
+                // 404s are the shape of a content-discovery scan, and the volume
+                // is what separates one from a broken link.
+                'threshold' => 25,
+                'window_seconds' => 120,
+                'is_active' => true,
+            ],
         ];
 
         foreach ($rules as $rule) {
