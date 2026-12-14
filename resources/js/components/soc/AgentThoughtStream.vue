@@ -12,10 +12,14 @@ const props = withDefaults(
         incidentId: string;
         initialSteps?: AgentStep[];
         initialStatus?: IncidentStatus | null;
+        runStatus?: string | null;
+        runError?: string | null;
     }>(),
     {
         initialSteps: () => [],
         initialStatus: null,
+        runStatus: null,
+        runError: null,
     },
 );
 
@@ -55,6 +59,29 @@ watch(steps, (value) => {
             class="animate-pulse text-emerald-400 motion-reduce:animate-none"
         >
             ● Agent thinking...
+        </div>
+        <p
+            v-if="steps.length === 0 && status !== 'ANALYZING'"
+            class="text-xs text-muted-foreground"
+        >
+            {{
+                runStatus === 'FAILED'
+                    ? 'The agent run failed before producing any reasoning.'
+                    : 'Waiting for an agent run to complete.'
+            }}
+        </p>
+        <div
+            v-if="steps.length === 0 && runStatus === 'FAILED' && runError"
+            class="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3"
+        >
+            <p class="text-xs font-medium text-rose-600 dark:text-rose-400">
+                Failure reason
+            </p>
+            <p
+                class="mt-1 font-mono text-[11px] break-words text-muted-foreground"
+            >
+                {{ runError }}
+            </p>
         </div>
     </div>
 </template>

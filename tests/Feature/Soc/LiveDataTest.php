@@ -83,6 +83,25 @@ class LiveDataTest extends TestCase
         );
     }
 
+    public function test_incident_show_returns_the_failure_reason_for_a_failed_run(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $incident = $this->createIncident();
+        AgentRun::create([
+            'incident_id' => $incident->incident_id,
+            'status' => 'FAILED',
+            'execution_steps' => [],
+            'error_message' => 'OpenAI Error [404]: model not available',
+        ]);
+
+        $this->get('/incidents/'.$incident->incident_id)->assertInertia(fn (Assert $page) => $page
+            ->component('incidents/Show')
+            ->where('runStatus', 'FAILED')
+            ->where('runError', 'OpenAI Error [404]: model not available')
+            ->has('steps', 0)
+        );
+    }
+
     public function test_incident_show_returns_not_found_for_unknown_incident(): void
     {
         $this->actingAs(User::factory()->create());
