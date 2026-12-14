@@ -76,6 +76,20 @@ class RuleSeeder extends Seeder
                 'is_active' => true,
             ],
             [
+                'rule_id' => 'RULE-APP-01',
+                'name' => 'Application Logged an Error',
+                'severity' => 'HIGH',
+                'event_type' => 'APP_ERROR',
+                'log_type' => 'application_log',
+                // One error is an incident: a SOC that watches only auth and web
+                // logs is blind to its own application failing, which is usually
+                // the visible half of an attack. This fires on a real host whose
+                // own log is full of SQLite lock errors.
+                'threshold' => 1,
+                'window_seconds' => 60,
+                'is_active' => true,
+            ],
+            [
                 'rule_id' => 'RULE-HTTP-01',
                 'name' => 'HTTP Error Storm',
                 'severity' => 'MEDIUM',

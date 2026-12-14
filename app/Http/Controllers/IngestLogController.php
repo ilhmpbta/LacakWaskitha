@@ -56,6 +56,7 @@ class IngestLogController extends Controller
             'auth.log', 'auth', 'auth_log' => 'auth_log',
             'nginx.access.log', 'nginx', 'nginx_access' => 'nginx',
             'kern.log', 'syslog', 'kern', 'system', 'system_log' => 'system_log',
+            'laravel.log', 'laravel', 'app' => 'laravel_log',
             default => null,
         };
     }
