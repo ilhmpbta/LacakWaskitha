@@ -35,6 +35,12 @@ deploy_group: www-data
 log_shipper_enabled: true
 log_shipper_url: ''
 log_shipper_install_dir: /opt/lacakwaskitha/collectors
+# The shipper tails these files and pushes every line to the ingest endpoint.
+# The application's own log is deliberately absent: one exception is written as
+# roughly thirty lines, the parser treats each line as an event, and each event
+# queues correlation and a broadcast, so a single exception becomes about
+# ninety jobs. During an error storm that is enough to bury the worker. Ship it
+# again only once a trace is folded back into the entry it belongs to.
 log_shipper_sources:
     - auth.log
     - nginx.access.log

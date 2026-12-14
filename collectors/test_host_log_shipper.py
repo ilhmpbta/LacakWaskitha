@@ -447,12 +447,12 @@ class ResumeTest(unittest.TestCase):
         self.path = Path(self.directory.name) / "auth.log"
         self.state_path = Path(self.directory.name) / "state.json"
 
-    def shipper(self, sender):
+    def shipper(self, sender, start_at_end: bool = False):
         return Shipper(
             url="http://soc.local",
             token="secret",
             host="my-server",
-            tails=[FileTail(str(self.path), "auth.log")],
+            tails=[FileTail(str(self.path), "auth.log", start_at_end=start_at_end)],
             sender=sender,
             state_path=self.state_path,
         )
@@ -484,6 +484,55 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(entry["offset"], 4)
         self.assertEqual(entry["line_number"], 1)
         self.assertIsNotNone(entry["inode"])
+
+    def test_a_placeholder_entry_does_not_replay_the_file(self):
+        self.path.write_text("history one\nhistory two\n")
+        self.state_path.write_text(
+            json.dumps(
+                {
+                    str(self.path): {
+                        "offset": 0,
+                        "line_number": 0,
+                        "inode": None,
+                        "device": None,
+                    }
+                }
+            )
+        )
+
+        resumed = self.shipper(RecordingSender(), start_at_end=True)
+        resumed.load_state()
+        resumed.poll_once()
+        self.assertEqual(resumed.sender.events, [])
+
+        with self.path.open("a") as handle:
+            handle.write("fresh line\n")
+        resumed.poll_once()
+        self.assertEqual(
+            [event["payload"] for event in resumed.sender.events], ["fresh line"]
+        )
+
+    def test_a_position_primed_without_an_inode_is_resumed(self):
+        self.path.write_text("one\ntwo\n")
+        self.state_path.write_text(
+            json.dumps(
+                {
+                    str(self.path): {
+                        "offset": 4,
+                        "line_number": 1,
+                        "inode": None,
+                        "device": None,
+                    }
+                }
+            )
+        )
+
+        resumed = self.shipper(RecordingSender(), start_at_end=True)
+        resumed.load_state()
+        resumed.poll_once()
+        self.assertEqual(
+            [event["payload"] for event in resumed.sender.events], ["two"]
+        )
 
     def test_a_failed_send_does_not_advance_the_offset(self):
         self.path.write_text("one\ntwo\n")

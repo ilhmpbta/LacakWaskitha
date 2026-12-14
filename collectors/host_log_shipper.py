@@ -286,6 +286,24 @@ class FileTail:
         return max(matches, key=os.path.getmtime)
 
     def restore(self, state: dict) -> None:
+        """Resume from a saved position, if the file has one.
+
+        save_state() writes an entry for every tail as soon as any tail ships a
+        line, so a file that has never been read still has one: offset zero and
+        no inode. Treating that placeholder as a position resumes at byte zero
+        and re-sends the whole file — 25,000 lines were re-ingested that way
+        after a restart on a live host, which is what --start-at-end exists to
+        prevent.
+
+        A real position has one of two shapes: committed, which records the
+        inode together with the offset, or primed at the end of the file before
+        anything was sent, which has no inode but a non-zero offset. Only zero
+        with no inode is a placeholder, and it is ignored so the tail primes
+        itself again.
+        """
+        if state.get("inode") is None and int(state.get("offset", 0)) == 0:
+            return
+
         self.offset = int(state.get("offset", 0))
         self.line_number = int(state.get("line_number", 0))
         self.inode = state.get("inode")

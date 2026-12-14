@@ -53,7 +53,16 @@ return [
             // writes, so a request either completes inside that window or both sides
             // give up at the same moment.
             'busy_timeout' => env('DB_BUSY_TIMEOUT', 10000),
-            'journal_mode' => null,
+
+            // A rollback journal lets a reader block the single writer, so on a
+            // host where the app, the queue worker and the broadcaster all hold
+            // the file open, ingest writes queued behind reads until the timeout
+            // above expired and then failed: 1,347 jobs died that way and could
+            // not be recovered. Write-ahead logging keeps readers and the writer
+            // out of each other's way, which is what a busy ingest path needs.
+            //
+            // On an in-memory database the pragma is accepted and ignored.
+            'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
             'synchronous' => null,
             'transaction_mode' => 'DEFERRED',
         ],

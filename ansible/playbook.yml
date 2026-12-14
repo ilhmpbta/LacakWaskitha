@@ -83,12 +83,23 @@
             - '{{ deploy_path }}/shared/database'
             - '{{ shared_backup_path }}'
 
+      - name: Require the sqlite3 command for database backups
+        ansible.builtin.command: sqlite3 --version
+        changed_when: false
+
       - name: Back up the SQLite database before deployment
         ansible.builtin.shell: |
             set -euo pipefail
             if [ -f "{{ shared_database_path }}" ]; then
               backup="{{ shared_backup_path }}/database-$(date +%Y%m%d%H%M%S).sqlite"
-              cp -a --reflink=auto "{{ shared_database_path }}" "$backup"
+              # A file copy is not a snapshot. Under write-ahead logging the
+              # committed transactions live in database.sqlite-wal and are only
+              # folded into the database file at a checkpoint, so `cp` can store
+              # a database that is missing them — on a fresh file, missing every
+              # table. The .backup command copies through SQLite itself, which
+              # reads both files under the same lock and writes one consistent
+              # database.
+              sqlite3 "{{ shared_database_path }}" ".backup '$backup'"
               chown '{{ deploy_user }}:{{ deploy_group }}' "$backup"
               chmod 660 "$backup"
             fi

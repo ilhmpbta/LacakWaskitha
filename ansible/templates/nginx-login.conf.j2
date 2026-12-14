@@ -1,5 +1,22 @@
 # Example HTTP virtual host for LogIn. Terminate TLS in front of this service or
 # replace the listen directives with your certificate configuration.
+
+# The collector tails the access log below and POSTs to /api/telemetry/logs, so
+# writing its own traffic into that log makes it ship its own output forever: on
+# a live host 88,000 lines were 87,687 of the collector's own POSTs, which
+# drowned the app in lock errors until the collector could no longer ingest
+# anything.
+#
+# The condition has to be evaluated on the server block from \$request_uri.
+# \$uri is re-evaluated after the internal rewrite to index.php, so a map keyed
+# on it re-reads as \"default\" once the request has been handed to the PHP
+# location and the line gets logged anyway. access_log off inside a single
+# location does not work either, for the same reason.
+map \$request_uri \$lw_log_skip {
+    ~^/api/telemetry/logs  0;
+    default                1;
+}
+
 server {
     listen 80;
     listen [::]:80;
@@ -9,6 +26,8 @@ server {
     index index.php index.html;
 
     client_max_body_size 10m;
+
+    access_log /var/log/nginx/access.log combined if=\$lw_log_skip;
 
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
