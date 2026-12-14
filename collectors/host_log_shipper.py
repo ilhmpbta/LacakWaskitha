@@ -468,7 +468,13 @@ class Shipper:
 
             progressed = True
             shipped, _failed = self._send_batch(tail, read)
-            tail.commit(read, up_to=shipped)
+
+            # Commit only what shipped. Committing nothing at all on a total
+            # failure matters for more than the offset: commit() also records the
+            # file's inode, and stamping an inode we have not consumed would hide
+            # a rotation that happened in the meantime.
+            if shipped or self.dry_run:
+                tail.commit(read, up_to=shipped)
 
             if shipped < len(read.lines):
                 LOG.warning(
