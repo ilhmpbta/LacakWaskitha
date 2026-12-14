@@ -53,6 +53,31 @@ class NginxLogParserTest extends TestCase
                 'eventType' => 'SQLI_ATTEMPT',
                 'severity' => 'HIGH',
             ],
+            'SQL injection with plus-encoded spaces' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /login?user=admin%27+OR+1%3D1-- HTTP/1.1" 500 12 "-" "curl/8.0"',
+                'eventType' => 'SQLI_ATTEMPT',
+                'severity' => 'HIGH',
+            ],
+            'SQL injection with plus-encoded union' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /s?q=1+UNION+SELECT+pw+FROM+users HTTP/1.1" 200 512 "-" "curl/8.0"',
+                'eventType' => 'SQLI_ATTEMPT',
+                'severity' => 'HIGH',
+            ],
+            'URL containing an apostrophe is not an injection' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /search?q=don%27t+panic HTTP/1.1" 200 512 "-" "curl/8.0"',
+                'eventType' => 'HTTP_REQUEST',
+                'severity' => 'LOW',
+            ],
+            'quoted filter value is not an injection' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /items?filter=name%3D%27bob%27 HTTP/1.1" 200 512 "-" "Mozilla/5.0"',
+                'eventType' => 'HTTP_REQUEST',
+                'severity' => 'LOW',
+            ],
+            'plus signs alone are not an injection' => [
+                'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /search?q=c%2B%2B+tutorial HTTP/1.1" 200 512 "-" "Mozilla/5.0"',
+                'eventType' => 'HTTP_REQUEST',
+                'severity' => 'LOW',
+            ],
             'sensitive path probe' => [
                 'line' => '203.0.113.10 - - [17/Oct/2026:12:00:00 +0000] "GET /x/.env HTTP/1.1" 404 20 "-" "curl/8.0"',
                 'eventType' => 'PATH_PROBE',
