@@ -38,3 +38,9 @@ log_shipper_install_dir: /opt/lacakwaskitha/collectors
 log_shipper_sources:
     - auth.log
     - nginx.access.log
+
+# Where the Reverb WebSocket server binds. A browser has to reach it, so this
+# has to be an address the outside can dial — 127.0.0.1 makes every browser fail
+# the handshake no matter what the firewall allows. Set it back to 127.0.0.1 if
+# you instead terminate the socket through a reverse proxy in front of it.
+reverb_bind_host: '0.0.0.0'
