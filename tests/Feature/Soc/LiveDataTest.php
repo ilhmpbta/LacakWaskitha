@@ -49,6 +49,43 @@ class LiveDataTest extends TestCase
         );
     }
 
+    public function test_incident_show_returns_the_agent_conclusion(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $incident = $this->createIncident();
+        $conclusion = 'Failed password attempts from 203.0.113.240 indicate a brute force against root.';
+        AgentRun::create([
+            'incident_id' => $incident->incident_id,
+            'status' => 'COMPLETED',
+            'execution_steps' => [],
+            'final_response' => $conclusion,
+        ]);
+
+        $this->get('/incidents/'.$incident->incident_id)->assertInertia(fn (Assert $page) => $page
+            ->component('incidents/Show')
+            ->where('finalResponse', $conclusion)
+        );
+    }
+
+    public function test_incident_show_omits_a_conclusion_when_the_run_died(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $incident = $this->createIncident();
+        AgentRun::create([
+            'incident_id' => $incident->incident_id,
+            'status' => 'FAILED',
+            'execution_steps' => [],
+            'final_response' => null,
+            'error_message' => 'OpenAI Error [404]: model not available',
+        ]);
+
+        $this->get('/incidents/'.$incident->incident_id)->assertInertia(fn (Assert $page) => $page
+            ->component('incidents/Show')
+            ->where('finalResponse', null)
+            ->where('runError', 'OpenAI Error [404]: model not available')
+        );
+    }
+
     public function test_incident_show_returns_persisted_incident_and_agent_steps(): void
     {
         $this->actingAs(User::factory()->create());

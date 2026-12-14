@@ -16,6 +16,7 @@ const props = defineProps<{
     steps: AgentStep[];
     runStatus?: string | null;
     runError?: string | null;
+    finalResponse?: string | null;
 }>();
 
 const streamStatus = ref<IncidentStatus>(props.incident.status);
@@ -124,6 +125,23 @@ function handleStepsChange(steps: AgentStep[]): void {
                         }}</strong></span
                     >
                 </div>
+            </div>
+        </div>
+
+        <!-- Agent conclusion -->
+        <div v-if="props.finalResponse" class="space-y-4">
+            <div class="flex items-center gap-2 border-b border-border pb-2">
+                <Bot class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <h2
+                    class="text-xs font-medium tracking-wider text-muted-foreground uppercase"
+                >
+                    Agent Conclusion
+                </h2>
+            </div>
+            <div
+                class="rounded-xl border border-border bg-card p-4 text-sm leading-relaxed whitespace-pre-wrap"
+            >
+                {{ props.finalResponse }}
             </div>
         </div>
 
