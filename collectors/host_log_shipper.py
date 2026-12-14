@@ -29,6 +29,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from glob import glob
 from pathlib import Path
 
 try:
@@ -48,7 +49,17 @@ SOURCE_PATHS = {
     "syslog": "/var/log/syslog",
 }
 
+# Sources with no location that can be assumed. Laravel's log lives in the
+# application's storage directory, which is wherever the app was deployed, so a
+# bare --source laravel.log would silently pick a path that does not exist.
+REQUIRES_EXPLICIT_PATH = {"laravel.log"}
+
+# Everything the API accepts, whether or not it has a conventional path.
+KNOWN_SOURCES = set(SOURCE_PATHS) | REQUIRES_EXPLICIT_PATH
+
 SOURCE_ALIASES = {
+    "laravel": "laravel.log",
+    "app": "laravel.log",
     "auth": "auth.log",
     "auth_log": "auth.log",
     "nginx": "nginx.access.log",
@@ -82,7 +93,7 @@ def canonical_source(source: str) -> str:
     """Map an alias to a canonical source name, or raise for an unknown one."""
     name = SOURCE_ALIASES.get(source.strip().lower(), source.strip().lower())
 
-    if name not in SOURCE_PATHS:
+    if name not in KNOWN_SOURCES:
         accepted = ", ".join(sorted(set(SOURCE_PATHS) | set(SOURCE_ALIASES)))
         raise ValueError(f"Unsupported log source {source!r}. Accepted: {accepted}")
 
@@ -102,6 +113,14 @@ def resolve_source(spec: str) -> tuple[str, str]:
         source, path = spec.strip(), ""
 
     name = canonical_source(source)
+
+    if not path and name in REQUIRES_EXPLICIT_PATH:
+        accepted = ", ".join(sorted(SOURCE_PATHS))
+        raise ValueError(
+            f"{name} has no conventional path — give it explicitly as "
+            f"PATH={name} (e.g. /var/www/app/storage/logs/{name}). "
+            f"Conventional paths exist only for: {accepted}"
+        )
 
     return (path or SOURCE_PATHS[name], name)
 
@@ -237,12 +256,34 @@ class FileTail:
     def __init__(self, path: str, source: str, start_at_end: bool = False):
         self.path = path
         self.source = source
+        # The file this tail is actually reading, which for a glob is whichever
+        # match is newest. State is keyed on the pattern, not the file, so a
+        # rotation to a new file reads that file from the beginning.
+        self._resolved: str | None = None
         self._start_at_end = start_at_end
         self._primed = not start_at_end
         self.offset = 0
         self.line_number = 0
         self.inode: int | None = None
         self.device: int | None = None
+
+    def _current_file(self) -> str | None:
+        """Resolve a glob pattern to its newest match, or return the path.
+
+        Log rotation renames files, so the newest match is the live one. A
+        pattern that matches nothing means the log has not been written yet,
+        which is not an error. A literal path is returned unchanged whether or
+        not it exists — the open below decides that.
+        """
+        if not any(char in self.path for char in "*?["):
+            return self.path
+
+        matches = glob(self.path)
+
+        if not matches:
+            return None
+
+        return max(matches, key=os.path.getmtime)
 
     def restore(self, state: dict) -> None:
         self.offset = int(state.get("offset", 0))
@@ -274,8 +315,25 @@ class FileTail:
         where skipping the existing contents is the whole point, so the primed
         position is remembered here rather than left to be re-derived.
         """
+        target = self._current_file()
+
+        if target is None:
+            return None
+
+        if self._resolved is not None and self._resolved != target:
+            LOG.info(
+                "%s now resolves to %s; reading the new file from the beginning",
+                self.path,
+                target,
+            )
+            self.offset = 0
+            self.line_number = 0
+            self.inode = None
+            self.device = None
+            self._primed = True
+
         try:
-            with open(self.path, "rb") as handle:
+            with open(target, "rb") as handle:
                 stat = os.fstat(handle.fileno())
                 rotated = self._rotated(stat)
 
@@ -290,6 +348,8 @@ class FileTail:
 
                 handle.seek(base_offset)
                 chunk = handle.read(max_bytes)
+
+            self._resolved = target
 
             pieces, offsets = split_complete_lines(chunk)
             lines = [

@@ -90,6 +90,93 @@ class SourceResolutionTest(unittest.TestCase):
             resolve_source("mysql-slow-query.log")
 
 
+class GlobSourceTest(unittest.TestCase):
+    """Rotated logs, where the file name carries the date."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.dir = Path(self.directory.name)
+
+    def shipper_with(self, sender, pattern, **kwargs):
+        return Shipper(
+            url="http://soc.invalid",
+            token="secret",
+            host="h",
+            tails=[FileTail(pattern, "laravel.log")],
+            sender=sender,
+            state_path=Path(self.directory.name) / "state.json",
+            **kwargs,
+        )
+
+    def test_a_glob_resolves_to_the_newest_match(self):
+        (self.dir / "laravel-2026-12-13.log").write_text("yesterday\n")
+        import time
+
+        time.sleep(0.05)
+        (self.dir / "laravel-2026-12-14.log").write_text("today\n")
+
+        tail = FileTail(str(self.dir / "laravel-*.log"), "laravel.log")
+        read = tail.read(1024)
+        assert read is not None
+
+        self.assertEqual([text for _, text in read.lines], ["today"])
+
+    def test_a_new_file_replaces_an_older_one_and_is_read_from_the_start(self):
+        (self.dir / "laravel-2026-12-13.log").write_text("day one\n")
+        tail = FileTail(str(self.dir / "laravel-*.log"), "laravel.log")
+        read = tail.read(1024)
+        assert read is not None
+        tail.commit(read)
+
+        # Rotation: yesterday's file stays, a new one appears.
+        (self.dir / "laravel-2026-12-14.log").write_text("day two\n")
+        read = tail.read(1024)
+        assert read is not None
+
+        self.assertEqual([text for _, text in read.lines], ["day two"])
+        self.assertEqual([number for number, _ in read.lines], [1])
+
+    def test_a_pattern_matching_nothing_reads_as_nothing(self):
+        tail = FileTail(str(self.dir / "laravel-*.log"), "laravel.log")
+        self.assertIsNone(tail.read(1024))
+
+    def test_a_literal_path_is_untouched_by_the_glob_logic(self):
+        target = self.dir / "plain.log"
+        target.write_text("line\n")
+        tail = FileTail(str(target), "syslog")
+        read = tail.read(1024)
+        assert read is not None
+        self.assertEqual([text for _, text in read.lines], ["line"])
+
+
+class ExplicitPathRequirementTest(unittest.TestCase):
+    def test_a_source_without_a_conventional_path_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            resolve_source("laravel.log")
+
+        self.assertIn("no conventional path", str(caught.exception))
+
+    def test_it_is_given_explicitly_as_path_equals_source(self):
+        path, source = resolve_source(
+            "/var/www/app/storage/logs/laravel.log=laravel.log"
+        )
+        self.assertEqual(path, "/var/www/app/storage/logs/laravel.log")
+        self.assertEqual(source, "laravel.log")
+
+    def test_a_glob_path_is_accepted_for_the_same_source(self):
+        path, source = resolve_source(
+            "/var/www/app/storage/logs/laravel-*.log=laravel.log"
+        )
+        self.assertEqual(path, "/var/www/app/storage/logs/laravel-*.log")
+        self.assertEqual(source, "laravel.log")
+
+    def test_the_alias_resolves_to_the_same_requirement(self):
+        for alias in ("laravel", "app"):
+            with self.assertRaises(ValueError):
+                resolve_source(alias)
+
+
 class TimestampExtractionTest(unittest.TestCase):
     """A line's own timestamp is what keeps correlation windows honest."""
 
