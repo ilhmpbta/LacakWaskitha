@@ -41,3 +41,7 @@ yarn-error.log
 /boost.json
 /opencode.json
 /opencode.jsonc
+
+# Infrastructure credentials and keys. Never commit these.
+secrets/
+*.pem
