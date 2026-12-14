@@ -345,7 +345,7 @@ class Shipper:
         sender=None,
         state_path: Path = DEFAULT_STATE_PATH,
         interval: float = 5.0,
-        concurrency: int = 4,
+        concurrency: int = 2,
         max_bytes: int = 8 * 1024 * 1024,
         timeout: int = 10,
         dry_run: bool = False,
@@ -592,7 +592,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--interval", type=float, default=5.0, help="seconds between polls (default: %(default)s)"
     )
     parser.add_argument(
-        "--concurrency", type=int, default=4, help="parallel sends per batch (default: %(default)s)"
+        # Two, not four: the SOC writes to SQLite, which serialises writers, so
+        # extra parallelism produces lock contention and request timeouts rather
+        # than throughput. Raise it only against a database that takes concurrent
+        # writers.
+        "--concurrency", type=int, default=2, help="parallel sends per batch (default: %(default)s)"
     )
     parser.add_argument(
         "--max-bytes",
