@@ -64,6 +64,12 @@ DEFAULT_STATE_PATH = Path(__file__).with_name("shipper-state.json")
 SYSLOG_STAMP = re.compile(r"^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})")
 # Nginx access-log timestamps: 14/Dec/2026:03:48:10 +0000.
 NGINX_STAMP = re.compile(r"\[(\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}\s+[+-]\d{4})]")
+# journald / rsyslog high-precision leading timestamps, which is what a line
+# written by `logger` on a modern Debian/Ubuntu host actually looks like:
+# "2026-12-14T06:50:11.911277+00:00". Without this, every such line ships with
+# no timestamp and the server stamps it with now(), so a file's whole history
+# lands inside one correlation window and threshold rules fire spuriously.
+JOURNALD_STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))")
 
 STOP = threading.Event()
 
@@ -114,6 +120,11 @@ def parse_timestamp(line: str, year: int | None = None) -> str | None:
         except ValueError:
             return None
 
+    # Already-ISO timestamps need no guessing at all, so take them verbatim.
+    match = JOURNALD_STAMP.match(line)
+    if match:
+        return _iso_datetime(match.group(1))
+
     match = SYSLOG_STAMP.match(line)
     if match:
         # Syslog timestamps carry no year; the current year is the best guess.
@@ -128,7 +139,28 @@ def parse_timestamp(line: str, year: int | None = None) -> str | None:
 
 
 def _iso(stamp: datetime) -> str:
-    return stamp.isoformat().replace("+00:00", "Z")
+    # timespec is explicit: datetime.isoformat() silently drops a zero
+    # microsecond field, so timestamps would alternate between two shapes for no
+    # reason a reader could predict.
+    return stamp.isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _iso_datetime(value: str) -> str | None:
+    """Normalise an already-ISO timestamp to a Z-suffixed UTC string."""
+    text = value.strip()
+
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+
+    try:
+        stamp = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+
+    return _iso(stamp.astimezone(timezone.utc))
 
 
 def build_event(host: str, source: str, line: str, year: int | None = None) -> dict[str, str]:
