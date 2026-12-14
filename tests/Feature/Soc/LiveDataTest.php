@@ -86,6 +86,70 @@ class LiveDataTest extends TestCase
         );
     }
 
+    public function test_the_agent_run_endpoint_returns_the_same_steps_as_the_page(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $incident = $this->createIncident();
+        AgentRun::create([
+            'incident_id' => $incident->incident_id,
+            'status' => 'COMPLETED',
+            'execution_steps' => [
+                [
+                    'step' => 1,
+                    'thought' => 'Inspecting logs.',
+                    'tool_called' => 'query_auth_logs',
+                    'tool_result' => '{"success":true}',
+                    'current_status' => 'ANALYZING',
+                ],
+            ],
+            'final_response' => 'Brute force confirmed.',
+        ]);
+
+        $this->getJson('/incidents/'.$incident->incident_id.'/agent-run')
+            ->assertOk()
+            ->assertJson([
+                'incidentId' => $incident->incident_id,
+                'status' => 'NEW',
+                'runStatus' => 'COMPLETED',
+                'finalResponse' => 'Brute force confirmed.',
+            ])
+            ->assertJsonCount(1, 'steps')
+            ->assertJsonPath('steps.0.toolCalled', 'query_auth_logs');
+    }
+
+    public function test_the_agent_run_endpoint_requires_authentication(): void
+    {
+        $incident = $this->createIncident();
+
+        $this->getJson('/incidents/'.$incident->incident_id.'/agent-run')
+            ->assertUnauthorized();
+    }
+
+    public function test_the_agent_run_endpoint_returns_404_for_an_unknown_incident(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->getJson('/incidents/inc-does-not-exist/agent-run')->assertNotFound();
+    }
+
+    public function test_the_agent_run_endpoint_reports_a_missing_run_without_failing(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $incident = $this->createIncident();
+
+        // An incident the agent has not been dispatched for yet: the poll must
+        // return a usable body rather than an error the UI has to survive.
+        $this->getJson('/incidents/'.$incident->incident_id.'/agent-run')
+            ->assertOk()
+            ->assertJson([
+                'incidentId' => $incident->incident_id,
+                'status' => 'NEW',
+                'steps' => [],
+                'runStatus' => null,
+                'runError' => null,
+            ]);
+    }
+
     public function test_incident_show_returns_persisted_incident_and_agent_steps(): void
     {
         $this->actingAs(User::factory()->create());

@@ -60,15 +60,75 @@ export function useIncidentStream(
         options.initialStatus ?? options.initialSteps?.at(-1)?.status ?? null,
     );
 
-    const { echo, isConnected: echoIsConnected } = useEcho();
+    const { echo, connectionState } = useEcho();
     const simulation = useAttackSimulation();
 
     const isConnected = computed(() =>
-        demoMode.value ? simulation.isRunning.value : echoIsConnected.value,
+        demoMode.value
+            ? simulation.isRunning.value
+            : connectionState.value === 'live',
+    );
+    const isOffline = computed(
+        () => !demoMode.value && connectionState.value === 'offline',
     );
 
     let echoSubscribed = false;
     let unsubSimStep: (() => void) | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+    /**
+     * Poll while the socket is down, and stop the moment it comes back.
+     *
+     * The merge is keyed by step number, so polled and pushed data collapse
+     * into one list rather than doubling: a step that arrives twice updates
+     * instead of appending.
+     */
+    const pollRun = async (): Promise<void> => {
+        try {
+            const response = await fetch(`/incidents/${incidentId}/agent-run`, {
+                headers: { Accept: 'application/json' },
+            });
+
+            if (!response.ok) {
+                return;
+            }
+
+            const payload = (await response.json()) as {
+                steps: AgentStep[];
+                status: IncidentStatus | null;
+            };
+
+            steps.value = mergeSteps(steps.value, payload.steps ?? []);
+
+            if (payload.status) {
+                status.value = payload.status;
+            }
+        } catch {
+            // A failed poll is not worth surfacing: the indicator already says
+            // the connection is offline, and the next tick retries.
+        }
+    };
+
+    watch(
+        isOffline,
+        (offline) => {
+            if (offline && pollTimer === null) {
+                void pollRun();
+                pollTimer = setInterval(() => void pollRun(), 5000);
+            } else if (!offline && pollTimer !== null) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+        },
+        { immediate: true },
+    );
+
+    onUnmounted(() => {
+        if (pollTimer !== null) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
+    });
 
     const cleanupEcho = (): void => {
         if (echo.value && echoSubscribed) {
