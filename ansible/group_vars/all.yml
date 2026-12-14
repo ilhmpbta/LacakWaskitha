@@ -25,3 +25,16 @@ manage_nginx: false
 # running by hand, set it in the inventory or with -e deploy_user=<account>.
 deploy_user: ''
 deploy_group: www-data
+
+# Log shipper (collectors/): tails this host's auth and nginx logs and POSTs them
+# to the SOC's ingest API, which is what the detection rules need in order to
+# fire in production. Installed by default; set log_shipper_enabled to false to
+# leave logging to another mechanism. log_shipper_url is derived from health_url
+# (falling back to https://<app_domain>) when left empty — override it if the app
+# is reachable somewhere else.
+log_shipper_enabled: true
+log_shipper_url: ''
+log_shipper_install_dir: /opt/lacakwaskitha/collectors
+log_shipper_sources:
+    - auth.log
+    - nginx.access.log

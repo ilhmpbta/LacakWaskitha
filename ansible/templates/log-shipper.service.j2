@@ -1,0 +1,29 @@
+[Unit]
+Description=LacakWaskitha log shipper ({{ shipper_host | default(inventory_hostname) }})
+Documentation=https://github.com/ilhmpbta/LacakWaskitha/blob/main/collectors/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# INGEST_URL and INGEST_TOKEN come from here; the file holds a secret and stays
+# out of the repository.
+EnvironmentFile=-/etc/lacakwaskitha/shipper.env
+Environment=INGEST_HOST={{ shipper_host | default(inventory_hostname) }}
+WorkingDirectory={{ log_shipper_install_dir }}
+ExecStart=/usr/bin/python3 {{ log_shipper_install_dir }}/host_log_shipper.py{% for source in log_shipper_sources %} --source {{ source }}{% endfor %}
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# The shipper writes only its own state file and reads host logs.
+ReadWritePaths={{ log_shipper_install_dir }}
+ReadOnlyPaths=/var/log/auth.log /var/log/syslog /var/log/kern.log /var/log/nginx
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
