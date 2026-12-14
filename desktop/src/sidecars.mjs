@@ -18,7 +18,9 @@ export function createSidecarManager(onStatus) {
     const filePaths = paths();
     const children = new Map();
     const restarts = new Map();
+    const ready = new Set();
     let stopping = false;
+    let fatalError = null;
 
     function commandFor(service) {
         switch (service) {
@@ -87,6 +89,7 @@ export function createSidecarManager(onStatus) {
             cwd: appDir(),
             env,
             stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
         });
 
         children.set(service, child);
@@ -101,6 +104,9 @@ export function createSidecarManager(onStatus) {
         child.on('error', (error) => {
             writeLog(service, `spawn error: ${error.message}\n`);
             status(service, 'error', { message: error.message });
+            if (!stopping && fatalError === null) {
+                fatalError = new Error(`${service}: ${error.message}`);
+            }
         });
 
         child.on('close', (code) => {
@@ -108,6 +114,14 @@ export function createSidecarManager(onStatus) {
 
             if (stopping) {
                 return;
+            }
+
+            // The embedded PHP server died before it ever became ready — the
+            // retries won't fix a bad/missing binary, so report it now.
+            if (code !== 0 && !ready.has(service) && fatalError === null) {
+                fatalError = new Error(
+                    `${service} exited with code ${code} before becoming ready`,
+                );
             }
 
             const attempt = (restarts.get(service) || 0) + 1;
@@ -128,6 +142,7 @@ export function createSidecarManager(onStatus) {
         });
 
         child.on('spawn', () => {
+            ready.add(service);
             status(service, 'running', { pid: child.pid });
         });
     }
@@ -171,6 +186,10 @@ export function createSidecarManager(onStatus) {
                 queue: children.has('queue'),
                 reverb: children.has('reverb'),
             };
+        },
+
+        get fatalError() {
+            return fatalError;
         },
     };
 }

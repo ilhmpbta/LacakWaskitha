@@ -1,0 +1,23 @@
+; Bundled PHP runtime settings for the Windows desktop payload.
+;
+; The official Windows FrankenPHP build is dynamically linked: PHP is not
+; statically compiled with these extensions, so php.ini must sit next to
+; frankenphp.exe and point at the ext/ directory shipped beside it. macOS
+; releases are single static binaries and ignore this file.
+;
+; The extension list mirrors the platform requirements enforced in CI
+; (.github/workflows/release.yml). If that list grows, grow both.
+
+extension_dir=ext
+
+extension=php_fileinfo
+extension=php_mbstring
+extension=php_curl
+extension=php_openssl
+extension=php_pdo_sqlite
+extension=php_intl
+extension=php_zip
+
+; Slightly raise the memory ceiling for first-run migrations/seed; CLI runs
+; are unlimited by default and never read this line.
+memory_limit=512M

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>LacakWaskitha</title>
+        <style>
+            body {
+                font-family: system-ui, sans-serif;
+                margin: 0;
+                background: #0b1220;
+                color: #e5eefb;
+                height: 100vh;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 14px;
+            }
+            .mark {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                font-size: 15px;
+                font-weight: 700;
+                letter-spacing: -0.01em;
+            }
+            .dot {
+                width: 30px;
+                height: 30px;
+                border-radius: 9px;
+                background: rgba(16, 185, 129, 0.15);
+                border: 1px solid rgba(16, 185, 129, 0.3);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .spinner {
+                width: 16px;
+                height: 16px;
+                border-radius: 50%;
+                border: 2px solid rgba(16, 185, 129, 0.25);
+                border-top-color: #10b981;
+                animation: spin 0.9s linear infinite;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+            #step {
+                font-size: 12px;
+                color: #93a4bd;
+                min-height: 16px;
+            }
+            .hint {
+                font-size: 11px;
+                color: #5b6b85;
+                position: fixed;
+                bottom: 14px;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="mark">
+            <span class="dot"><span class="spinner"></span></span>
+            LacakWaskitha
+        </div>
+        <div id="step">Starting up…</div>
+        <div class="hint">
+            First launch prepares a local database and can take a minute.
+        </div>
+        <script type="module" src="./progress-renderer.mjs"></script>
+    </body>
+</html>
