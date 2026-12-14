@@ -4,6 +4,7 @@ namespace App\Services\LogIngestion\Parsers;
 
 use App\DataObjects\NormalizedLogDTO;
 use App\Services\LogIngestion\LogParserInterface;
+use App\Services\LogIngestion\SensitivePathMatcher;
 use Illuminate\Support\Str;
 
 class NginxLogParser implements LogParserInterface
@@ -44,16 +45,53 @@ class NginxLogParser implements LogParserInterface
 
             if (preg_match('/"([A-Z]+)\s+(\S+)\s+HTTP\/[\d.]+"\s+(\d{3})/', $line, $request)) {
                 $status = (int) $request[3];
-                $eventType = $status >= 400 ? 'HTTP_ERROR' : 'HTTP_REQUEST';
+                $path = $request[2];
+                $decodedPath = rawurldecode($path);
+                $lowerPath = strtolower($decodedPath);
+                $userAgent = '';
+
+                if (preg_match('/"([^"]*)"\s*$/', $line, $agent)) {
+                    $userAgent = $agent[1];
+                }
+
+                $isSqlAttempt = str_contains($lowerPath, 'union select')
+                    || str_contains($lowerPath, 'or 1=1')
+                    || str_contains($lowerPath, 'sleep(')
+                    || str_contains($lowerPath, 'benchmark(')
+                    || str_contains($lowerPath, "'")
+                    || str_contains($lowerPath, '%27');
+
+                $isScanner = preg_match(
+                    '/(?:nikto|sqlmap|dirbuster|masscan|zgrab|nmap|nuclei)/i',
+                    $userAgent,
+                ) === 1;
+
+                $eventType = match (true) {
+                    $isSqlAttempt => 'SQLI_ATTEMPT',
+                    $isScanner => 'SCANNER_UA',
+                    $status === 401 => 'HTTP_401',
+                    $status === 403 => 'HTTP_403',
+                    (new SensitivePathMatcher)->matches($decodedPath) && $status >= 400 => 'PATH_PROBE',
+                    (new SensitivePathMatcher)->matches($decodedPath) && $status >= 200 && $status < 400 => 'DORK_HIT',
+                    $status === 404 => 'HTTP_404',
+                    $status >= 400 => 'HTTP_ERROR',
+                    default => 'HTTP_REQUEST',
+                };
                 $severity = match (true) {
+                    $eventType === 'DORK_HIT' => 'CRITICAL',
+                    ($eventType === 'SQLI_ATTEMPT'
+                        || $eventType === 'SCANNER_UA'
+                        || $status === 401
+                        || $status === 403) => 'HIGH',
                     $status >= 500 => 'HIGH',
                     $status >= 400 => 'MEDIUM',
                     default => 'LOW',
                 };
                 $metadata = [
                     'method' => $request[1],
-                    'path' => $request[2],
+                    'path' => $path,
                     'status' => $status,
+                    'user_agent' => $userAgent,
                 ];
             }
 
