@@ -1,0 +1,6 @@
+# Runtime state for the shipper: byte offsets per file, written on every batch.
+shipper-state.json
+shipper-state.tmp
+
+__pycache__/
+*.pyc
