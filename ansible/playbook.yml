@@ -248,6 +248,102 @@
             name: '{{ php_fpm_service }}'
             state: reloaded
 
+      # ---------------------------------------------------------------- #
+      # Log shipper. The app ingests by push, so without this nothing on this
+      # host is ever seen by the SOC and every rule stays silent in production.
+      # Install failures are reported loudly but never abort the deploy: the
+      # application matters more than its telemetry.
+      # ---------------------------------------------------------------- #
+      - name: Install the log shipper
+        when: log_shipper_enabled | bool
+        block:
+            - name: Resolve the ingest URL the shipper should post to
+              ansible.builtin.set_fact:
+                  log_shipper_url: >-
+                      {{ health_url | regex_replace('^(https?://[^/]+).*$', '\1')
+                         if health_url | default('') | length > 0
+                         else 'https://' ~ app_domain }}
+              when: log_shipper_url | default('') | length == 0
+
+            - name: Read the ingest token from the shared environment file
+              ansible.builtin.shell: |
+                  set -euo pipefail
+                  grep -E '^APP_AGENT_SECRET=' "{{ shared_env_file }}" | head -n1 | cut -d= -f2-
+              register: shipper_ingest_token
+              changed_when: false
+              check_mode: false
+
+            - name: Require the ingest token
+              ansible.builtin.assert:
+                  that:
+                      - shipper_ingest_token.stdout | length > 0
+                  fail_msg: 'APP_AGENT_SECRET is missing from {{ shared_env_file }}; the log shipper has no token to authenticate with.'
+
+            - name: Install the shipper's Python dependencies
+              ansible.builtin.apt:
+                  name: python3-requests
+                  state: present
+                  update_cache: true
+
+            - name: Create the shipper install directory
+              ansible.builtin.file:
+                  path: '{{ log_shipper_install_dir }}'
+                  state: directory
+                  owner: '{{ deploy_user }}'
+                  group: '{{ deploy_group }}'
+                  mode: '0755'
+
+            - name: Install the shipper from this release
+              # Copied rather than symlinked: releases are pruned, and the
+              # shipper must keep running against the version it was deployed with.
+              ansible.builtin.copy:
+                  src: '{{ release_path }}/collectors/host_log_shipper.py'
+                  dest: '{{ log_shipper_install_dir }}/host_log_shipper.py'
+                  owner: '{{ deploy_user }}'
+                  group: '{{ deploy_group }}'
+                  mode: '0755'
+                  remote_src: true
+
+            - name: Write the shipper environment file
+              ansible.builtin.copy:
+                  content: |
+                      # Managed by the deploy playbook. INGEST_TOKEN is a secret.
+                      INGEST_URL={{ log_shipper_url }}
+                      INGEST_TOKEN={{ shipper_ingest_token.stdout }}
+                  dest: /etc/lacakwaskitha/shipper.env
+                  owner: '{{ deploy_user }}'
+                  group: '{{ deploy_group }}'
+                  mode: '0600'
+
+            - name: Install the log shipper systemd unit
+              ansible.builtin.template:
+                  src: templates/log-shipper.service.j2
+                  dest: /etc/systemd/system/log-shipper.service
+                  owner: root
+                  group: root
+                  mode: '0644'
+
+            - name: Enable and restart the log shipper
+              ansible.builtin.systemd:
+                  name: log-shipper
+                  enabled: true
+                  state: restarted
+                  daemon_reload: true
+        rescue:
+            - name: Report the log shipper install failure
+              ansible.builtin.debug:
+                  msg: >-
+                      The log shipper could not be installed ({{ ansible_failed_result.msg | default('see the task above') }}).
+                      The application is deployed, but this host's logs are not being forwarded to the SOC,
+                      so no detection rule can fire against it. Fix and re-run the deploy.
+
+      - name: Skip the log shipper when it is disabled
+        ansible.builtin.debug:
+            msg: >-
+                log_shipper_enabled is false, so the log shipper is not installed and this
+                host forwards no logs to the SOC. Set log_shipper_enabled to true to enable it.
+        when: not (log_shipper_enabled | bool)
+
       - name: Install Nginx site when enabled
         ansible.builtin.template:
             src: templates/nginx-login.conf.j2
