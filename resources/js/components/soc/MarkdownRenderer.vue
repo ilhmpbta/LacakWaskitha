@@ -7,15 +7,24 @@ import type { MaybeRefOrGetter } from 'vue';
  * template. See useMarkdown for why both of those are mandatory rather than
  * optional.
  */
-const props = defineProps<{
-    content: MaybeRefOrGetter<string | null>;
-}>();
+const props = withDefaults(
+    defineProps<{
+        content: MaybeRefOrGetter<string | null>;
+        /** 'code' keeps the monospace block the tool payloads had before. */
+        tone?: 'prose' | 'code';
+    }>(),
+    { tone: 'prose' },
+);
 
 const { html } = useMarkdown(props.content);
 </script>
 
 <template>
-    <div class="markdown-body text-sm leading-relaxed" v-html="html" />
+    <div
+        class="markdown-body text-sm leading-relaxed"
+        :class="tone === 'code' ? 'font-mono text-xs' : 'font-sans'"
+        v-html="html"
+    />
 </template>
 
 <style scoped>

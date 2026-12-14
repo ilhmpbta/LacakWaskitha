@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { Bot, Wrench } from '@lucide/vue';
 import type { AgentStep } from '@/composables/useIncidentStream';
 import type { AgentExecutionUpdatedData } from '@/types/soc';
+import MarkdownRenderer from '@/components/soc/MarkdownRenderer.vue';
 
 const props = defineProps<{
     step: AgentStep | AgentExecutionUpdatedData;
@@ -35,6 +36,29 @@ const currentStatus = computed(() => {
 });
 
 const hasTool = computed(() => !!toolCalled.value);
+
+/**
+ * Tool payloads are JSON, not prose, so they are shown as fenced code blocks:
+ * rendered through the same sanitising pipeline rather than a separate <pre>
+ * that would need its own styling and its own escaping story.
+ */
+const parametersMarkdown = computed<string | null>(() => {
+    if (!toolParameters.value) {
+        return null;
+    }
+
+    return (
+        '```json\n' + JSON.stringify(toolParameters.value, null, 2) + '\n```'
+    );
+});
+
+const resultMarkdown = computed<string | null>(() => {
+    if (toolResult.value === null) {
+        return null;
+    }
+
+    return '```json\n' + toolResult.value + '\n```';
+});
 </script>
 
 <template>
@@ -74,10 +98,8 @@ const hasTool = computed(() => !!toolCalled.value);
                 }}</span>
             </div>
 
-            <!-- Thought Content -->
-            <div class="font-sans text-sm leading-relaxed text-foreground">
-                {{ step.thought }}
-            </div>
+            <!-- Reasoning -->
+            <MarkdownRenderer :content="step.thought" />
 
             <!-- Tool Call Details -->
             <div
@@ -96,9 +118,10 @@ const hasTool = computed(() => !!toolCalled.value);
                         class="mb-1 block tracking-wider text-neutral-500 uppercase"
                         >Parameters:</span
                     >
-                    <pre
-                        class="overflow-x-auto rounded border border-neutral-800 bg-neutral-900 p-2 text-neutral-300"
-                        >{{ JSON.stringify(toolParameters, null, 2) }}</pre>
+                    <MarkdownRenderer
+                        :content="parametersMarkdown"
+                        tone="code"
+                    />
                 </div>
 
                 <div
@@ -109,9 +132,7 @@ const hasTool = computed(() => !!toolCalled.value);
                         class="mb-1 block tracking-wider text-neutral-500 uppercase"
                         >Result:</span
                     >
-                    <pre
-                        class="overflow-x-auto rounded border border-neutral-800 bg-neutral-900 p-2 text-emerald-300"
-                        >{{ toolResult }}</pre>
+                    <MarkdownRenderer :content="resultMarkdown" tone="code" />
                 </div>
             </div>
         </div>
