@@ -7,12 +7,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property array<int, array<string, mixed>>|null $execution_steps
+ * @property string|null $error_message
  */
 class AgentRun extends Model
 {
     protected $fillable = [
         'incident_id', 'status', 'execution_steps',
-        'final_response', 'provider', 'model', 'total_tokens',
+        'final_response', 'provider', 'model', 'total_tokens', 'error_message',
     ];
 
     protected function casts(): array

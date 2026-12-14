@@ -15,6 +15,7 @@ const props = defineProps<{
     incidentId: string;
     steps: AgentStep[];
     runStatus?: string | null;
+    runError?: string | null;
 }>();
 
 const streamStatus = ref<IncidentStatus>(props.incident.status);
@@ -145,6 +146,8 @@ function handleStepsChange(steps: AgentStep[]): void {
                         :incident-id="incidentId"
                         :initial-steps="steps"
                         :initial-status="incident.status"
+                        :run-status="runStatus"
+                        :run-error="runError"
                         @status-change="handleStatusChange"
                         @steps-change="handleStepsChange"
                     />

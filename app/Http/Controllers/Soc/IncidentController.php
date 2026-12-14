@@ -37,7 +37,7 @@ class IncidentController extends Controller
             'incident' => SocPresenter::incident($model),
             'incidentId' => $model->incident_id,
             'steps' => SocPresenter::agentSteps($run),
-            'runStatus' => $run?->status,
+            ...SocPresenter::agentRunOutcome($run),
         ]);
     }
 }

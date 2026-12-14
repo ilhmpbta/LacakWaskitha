@@ -95,6 +95,19 @@ final class SocPresenter
     }
 
     /**
+     * The run's outcome, so a failure can be shown instead of an empty stream.
+     *
+     * @return array{runStatus: string|null, runError: string|null}
+     */
+    public static function agentRunOutcome(?AgentRun $run): array
+    {
+        return [
+            'runStatus' => $run?->status,
+            'runError' => $run?->error_message,
+        ];
+    }
+
+    /**
      * @return array<int, string>
      */
     private static function stringList(mixed $value): array
