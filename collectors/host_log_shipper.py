@@ -382,9 +382,18 @@ class Shipper:
             for index, future in enumerate(futures):
                 try:
                     status, _body = future.result()
-                except Exception as error:  # network-level failure
+                except Exception as error:  # transport-level failure
                     status = 599
-                    LOG.debug("send raised for %s #%d: %s", tail.path, read.lines[index][0], error)
+                    # Logged at WARNING, not DEBUG: a suppressed exception here is
+                    # what made a total shipping outage look like an empty SOC.
+                    LOG.warning(
+                        "send raised for %s line %d (%s): %s: %s",
+                        tail.path,
+                        read.lines[index][0],
+                        line_identity(tail.path, read.lines[index][0]),
+                        type(error).__name__,
+                        error,
+                    )
                 statuses.append(status)
 
         shipped = 0
@@ -399,8 +408,16 @@ class Shipper:
             if 200 <= status < 300:
                 continue
             failed += 1
+            # 599 means "the request never produced a response" (connection
+            # refused, DNS, TLS, timeout) rather than an HTTP status, so say so
+            # instead of printing a port number that was never used.
+            detail = "transport failure (see the raised warning above)" if status == 599 else f"HTTP {status}"
             LOG.warning(
-                "send failed for %s #%d: HTTP %s", tail.path, read.lines[index][0], status
+                "send failed for %s line %d (%s): %s",
+                tail.path,
+                read.lines[index][0],
+                line_identity(tail.path, read.lines[index][0]),
+                detail,
             )
 
         self.sent_total += shipped
