@@ -1,4 +1,4 @@
-# LacakWaskitha - SmartLog App
+# LacakWaskitha
 
 ## Kelompok 2
 
