@@ -2,13 +2,13 @@
 
 ## Kelompok 2
 
-| No  | Nama                           | NRP        |
-| --- | ------------------------------ | ---------- |
-| 1   | Joaquin Fairuz Nawfal Ismono   | 5025241106 |
-| 2   | Muhammad Zahran Rizki Primanda | 5025241107 |
-| 3   | Hasan Abdurrahman              | 5025241114 |
-| 4   | Bintang Ilham Pabeta           | 5025241152 |
-| 5   | Felix Aldorino                 | 5025241162 |
+| No  | Nama                           | NRP        | Github | Role |
+| --- | ------------------------------ | ---------- | ------ | ----- |
+| 1   | Joaquin Fairuz Nawfal Ismono   | 5025241106 | GresCIa | SecOps ( attack simulation, scripting, firewall tools)
+| 2   | Muhammad Zahran Rizki Primanda | 5025241107 | Akahazu | AI-Engineer ( agent foundation, tool calls, agent validation ),Packaging ( windows installer, mac installer [x86, arm64] )
+| 3   | Hasan Abdurrahman              | 5025241114 | SandIsEverywhere | Backend ( incident manager, correlation engine, SIEM rules )
+| 4   | Bintang Ilham Pabeta           | 5025241152 | Ilhmpbta | FrontEnd (websocket, ui-ux,  keyboard shortcuts ), Backend ( log parser and shipper), DevOps( cloud VPS,  deploy and provision, CI/CD w/ github actions)
+| 5   | Felix Aldorino                 | 5025241162 | NewGenome | Documentation ( Laporan Akhir,  README,), Testing & QA ( Testing of Features and Deployments )
 
 ## Overview
 
