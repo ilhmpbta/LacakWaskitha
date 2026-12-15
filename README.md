@@ -2,13 +2,13 @@
 
 ## Kelompok 2
 
-| No  | Nama                           | NRP        | Github | Role |
-| --- | ------------------------------ | ---------- | ------ | ----- |
-| 1   | Joaquin Fairuz Nawfal Ismono   | 5025241106 | GresCIa | SecOps ( attack simulation, scripting, firewall tools)
-| 2   | Muhammad Zahran Rizki Primanda | 5025241107 | Akahazu | AI-Engineer ( agent foundation, tool calls, agent validation ),Packaging ( windows installer, mac installer [x86, arm64] )
-| 3   | Hasan Abdurrahman              | 5025241114 | SandIsEverywhere | Backend ( incident manager, correlation engine, SIEM rules )
-| 4   | Bintang Ilham Pabeta           | 5025241152 | Ilhmpbta | FrontEnd (websocket, ui-ux,  keyboard shortcuts ), Backend ( log parser and shipper), DevOps( cloud VPS,  deploy and provision, CI/CD w/ github actions)
-| 5   | Felix Aldorino                 | 5025241162 | NewGenome | Documentation ( Laporan Akhir,  README,), Testing & QA ( Testing of Features and Deployments )
+| No  | Nama                           | NRP        | Github           | Role                                                                                                                                                   |
+| --- | ------------------------------ | ---------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Joaquin Fairuz Nawfal Ismono   | 5025241106 | GresCIa          | SecOps ( attack simulation, scripting, firewall tools)                                                                                                 |
+| 2   | Muhammad Zahran Rizki Primanda | 5025241107 | Akahazu          | AI-Engineer ( agent foundation, tool calls, agent validation ),Packaging ( windows installer, mac installer [x86, arm64] )                             |
+| 3   | Hasan Abdurrahman              | 5025241114 | SandIsEverywhere | Backend ( incident manager, correlation engine, SIEM rules )                                                                                           |
+| 4   | Bintang Ilham Pabeta           | 5025241152 | Ilhmpbta         | FrontEnd (websocket, ui-ux, keyboard shortcuts ), Backend ( log parser and shipper), DevOps( cloud VPS, deploy and provision, CI/CD w/ github actions) |
+| 5   | Felix Aldorino                 | 5025241162 | NewGenome        | Documentation ( Laporan Akhir, README,), Testing & QA ( Testing of Features and Deployments )                                                          |
 
 ## Overview
 
@@ -87,11 +87,11 @@ php artisan reverb:start
 
 **Parser Bawaan** ([`LogParserManager.php`](app/Services/LogIngestion/LogParserManager.php)):
 
-| Source Key | Parser | Event yang Dikenali |
-|---|---|---|
-| `auth_log`, `auth`, `auth.log` | `AuthLogParser` | `SSH_LOGIN_FAILED`, `SSH_LOGIN_SUCCESS`, `SUDO_COMMAND`, `AUTH_EVENT` |
-| `nginx`, `nginx.access.log`, `nginx_access` | `NginxLogParser` | `HTTP_REQUEST`, `HTTP_ERROR` (access & error log) |
-| `system_log`, `syslog`, `kern`, `kern.log` | `SyslogParser` | `FW_DROP`, `FW_ACCEPT`, `SERVICE_RELOAD`, `KERNEL` |
+| Source Key                                  | Parser           | Event yang Dikenali                                                   |
+| ------------------------------------------- | ---------------- | --------------------------------------------------------------------- |
+| `auth_log`, `auth`, `auth.log`              | `AuthLogParser`  | `SSH_LOGIN_FAILED`, `SSH_LOGIN_SUCCESS`, `SUDO_COMMAND`, `AUTH_EVENT` |
+| `nginx`, `nginx.access.log`, `nginx_access` | `NginxLogParser` | `HTTP_REQUEST`, `HTTP_ERROR` (access & error log)                     |
+| `system_log`, `syslog`, `kern`, `kern.log`  | `SyslogParser`   | `FW_DROP`, `FW_ACCEPT`, `SERVICE_RELOAD`, `KERNEL`                    |
 
 ---
 
@@ -100,40 +100,44 @@ php artisan reverb:start
 Log yang masuk ke antrean `ingestion` disimpan ke tabel `logs` oleh `ProcessIngestedLogJob`, disiarkan ke channel `soc-logs`, lalu diteruskan ke antrean `correlation` (`CorrelationJob`).
 
 [`CorrelationEngine.php`](app/Services/Correlation/CorrelationEngine.php) menjalankan pipeline:
+
 1. `LoadRules` — memuat aturan aktif (`is_active = true`) yang cocok dengan `log_type` dan `event_type`.
 2. `EvaluateThresholdPipe` — menghitung jumlah log dari `source_ip` dalam `window_seconds`. Jika `>= threshold` dan belum ada insiden aktif (`NEW`/`ANALYZING`/`MITIGATING`), korelasi terpenuhi.
 3. `TriggerIncidentPipe` — membuat record `Incident`, menyiarkan `IncidentTriggered` ke channel `soc-incidents`, dan menjadwalkan `AnalyzeIncidentJob` ke antrean `agents`.
 
 **Rule Bawaan** ([`RuleSeeder.php`](database/seeders/RuleSeeder.php)):
-- `RULE-SSH-01`: *Potential SSH Brute Force Attack* (`auth_log` / `SSH_LOGIN_FAILED`, threshold `5` dalam `60s`, severity `HIGH`)
-- `RULE-SQLI-04`: *Potential SQL Injection Attempt* (`application_log` / `SQLI_ATTEMPT`, threshold `4` dalam `60s`, severity `HIGH`)
+
+- `RULE-SSH-01`: _Potential SSH Brute Force Attack_ (`auth_log` / `SSH_LOGIN_FAILED`, threshold `5` dalam `60s`, severity `HIGH`)
+- `RULE-SQLI-04`: _Potential SQL Injection Attempt_ (`application_log` / `SQLI_ATTEMPT`, threshold `4` dalam `60s`, severity `HIGH`)
 
 ---
 
 ### 3. ReAct AI Agent & Mitigasi Otomatis
 
-[`AnalyzeIncidentJob.php`](app/Jobs/AnalyzeIncidentJob.php) menjalankan loop ReAct melalui **Prism PHP** (maksimal 8 langkah) menggunakan 4 *tool*:
+[`AnalyzeIncidentJob.php`](app/Jobs/AnalyzeIncidentJob.php) menjalankan loop ReAct melalui **Prism PHP** (maksimal 8 langkah) menggunakan 4 _tool_:
 
-| Tool | Fungsi |
-|---|---|
-| `query_auth_logs` | Mengecek log autentikasi (`auth_log`) untuk IP tertentu dalam rentang waktu tertentu |
-| `check_firewall_rules` | Memeriksa apakah IP sudah diblokir di tabel `banned_ips` |
-| `block_ip` | Menjalankan `sudo /usr/local/bin/logIn-block-ip <ip>` & mencatat blokir ke tabel `banned_ips` |
-| `notify_oncall` | Mencatat eskalasi peringatan on-call ke log aplikasi |
+| Tool                   | Fungsi                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `query_auth_logs`      | Mengecek log autentikasi (`auth_log`) untuk IP tertentu dalam rentang waktu tertentu          |
+| `check_firewall_rules` | Memeriksa apakah IP sudah diblokir di tabel `banned_ips`                                      |
+| `block_ip`             | Menjalankan `sudo /usr/local/bin/logIn-block-ip <ip>` & mencatat blokir ke tabel `banned_ips` |
+| `notify_oncall`        | Mencatat eskalasi peringatan on-call ke log aplikasi                                          |
 
-Setiap langkah disimpan di `agent_runs` (`execution_steps`) dan disiarkan *real-time* ke private channel `incident.{incident_id}` (`AgentExecutionUpdated`).
+Setiap langkah disimpan di `agent_runs` (`execution_steps`) dan disiarkan _real-time_ ke private channel `incident.{incident_id}` (`AgentExecutionUpdated`).
 
 ---
 
 ### 4. Dashboard Real-Time & Keamanan Akun
 
 **Halaman Web** ([`routes/web.php`](routes/web.php)):
-- `/dashboard` — ringkasan metrik (*Active Incidents*, *Log Ingestion Rate*, *Protected Servers*, *AI Agent Mitigations*), grafik severity & ingestion, peta serangan, live terminal log, dan tabel insiden.
-- `/logs` — *Live Log Stream* dengan pencarian, filter `log_type`, serta *Pause/Resume Stream*.
-- `/incidents` & `/incidents/{incident}` — daftar insiden serta halaman detail berisi *Incident Timeline* dan *Agent Thought Stream* secara *live*.
-- `/rules` — daftar *Detection Rules* dengan toggle aktif/nonaktif (`PATCH /rules/{rule}`).
+
+- `/dashboard` — ringkasan metrik (_Active Incidents_, _Log Ingestion Rate_, _Protected Servers_, _AI Agent Mitigations_), grafik severity & ingestion, peta serangan, live terminal log, dan tabel insiden.
+- `/logs` — _Live Log Stream_ dengan pencarian, filter `log_type`, serta _Pause/Resume Stream_.
+- `/incidents` & `/incidents/{incident}` — daftar insiden serta halaman detail berisi _Incident Timeline_ dan _Agent Thought Stream_ secara _live_.
+- `/rules` — daftar _Detection Rules_ dengan toggle aktif/nonaktif (`PATCH /rules/{rule}`).
 
 **Autentikasi & Keamanan** ([`config/fortify.php`](config/fortify.php), [`routes/settings.php`](routes/settings.php)):
+
 - Registrasi, login (rate limit 5/menit), verifikasi email, reset password, **Two-Factor Authentication (2FA)**, dan **Passkeys (WebAuthn)** di `/settings/security`.
 
 ---
@@ -168,13 +172,13 @@ Sumber Log / API ──POST /api/telemetry/logs──▶ IngestLogController (+ 
 
 ### Skema Database
 
-| Tabel | Fungsi |
-|---|---|
-| `users` | Akun operator SOC (Fortify, 2FA, Passkeys) |
-| `logs` | Log ternormalisasi (`source_server`, `log_type`, `severity`, `source_ip`, `event_type`, `metadata`) |
-| `rules` | Aturan deteksi korelasi (`rule_id`, `log_type`, `event_type`, `threshold`, `window_seconds`, `is_active`) |
-| `incidents` | Insiden yang terpicu (`incident_id`, `status`, `severity`, `attacker_ip`, `triggered_rule_id`, `logs_summary`) |
+| Tabel        | Fungsi                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `users`      | Akun operator SOC (Fortify, 2FA, Passkeys)                                                                     |
+| `logs`       | Log ternormalisasi (`source_server`, `log_type`, `severity`, `source_ip`, `event_type`, `metadata`)            |
+| `rules`      | Aturan deteksi korelasi (`rule_id`, `log_type`, `event_type`, `threshold`, `window_seconds`, `is_active`)      |
+| `incidents`  | Insiden yang terpicu (`incident_id`, `status`, `severity`, `attacker_ip`, `triggered_rule_id`, `logs_summary`) |
 | `agent_runs` | Riwayat eksekusi ReAct AI Agent (`incident_id`, `status`, `execution_steps`, `final_response`, `total_tokens`) |
-| `banned_ips` | Daftar IP yang diblokir oleh agent (`ip_address`, `reason`, `banned_at`, `expires_at`, `incident_id`) |
+| `banned_ips` | Daftar IP yang diblokir oleh agent (`ip_address`, `reason`, `banned_at`, `expires_at`, `incident_id`)          |
 
 ---
