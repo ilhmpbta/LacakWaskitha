@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3';
-import AppLogoIcon from '@/components/AppLogoIcon.vue';
-
-const name = usePage().props.name;
+import LacakWaskithaMark from '@/components/brand/LacakWaskithaMark.vue';
 </script>
 
 <template>
-    <div
-        class="flex aspect-square size-8 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground"
-    >
-        <AppLogoIcon class="size-5 fill-current text-white dark:text-black" />
+    <div class="size-8 shrink-0 overflow-hidden rounded-lg">
+        <LacakWaskithaMark class="size-8" />
     </div>
-    <div class="ml-1 grid flex-1 text-left text-sm">
-        <span class="mb-0.5 truncate leading-tight font-semibold">{{
-            name
-        }}</span>
+    <div
+        class="ml-1 grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden"
+    >
+        <span class="truncate text-sm font-semibold tracking-tight">
+            <span>Lacak</span>
+            <span class="text-emerald-700 dark:text-emerald-400">Waskitha</span>
+        </span>
+        <span
+            class="truncate font-mono text-[9px] tracking-[0.15em] text-emerald-700 uppercase dark:text-emerald-400"
+            >Agentic AI SIEM</span
+        >
     </div>
 </template>

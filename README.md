@@ -1,4 +1,33 @@
-# LacakWaskitha
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/lacakwaskitha-lockup-horizontal-dark.svg">
+    <img src="public/brand/lacakwaskitha-lockup-horizontal.svg" alt="LacakWaskitha — Agentic AI SIEM" width="420">
+  </picture>
+</p>
+
+<p align="center">
+  <sub>Real-time threat detection · Autonomous AI investigation · Automated mitigation</sub>
+</p>
+
+<p align="center">
+  <img alt="PHP 8.5" src="https://img.shields.io/badge/PHP-8.5-777BB4?style=for-the-badge&logo=php&logoColor=white">
+  <img alt="Laravel 13" src="https://img.shields.io/badge/Laravel-13-FF2D20?style=for-the-badge&logo=laravel&logoColor=white">
+  <img alt="Vue.js 3" src="https://img.shields.io/badge/Vue.js-3-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white">
+  <img alt="Inertia.js 3" src="https://img.shields.io/badge/Inertia.js-3-9553E9?style=for-the-badge&logo=inertia&logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="TypeScript 5" src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+  <img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white">
+  <img alt="Vite 8" src="https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white">
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="Laravel Reverb" src="https://img.shields.io/badge/Laravel_Reverb-FF2D20?style=for-the-badge&logo=laravel&logoColor=white">
+  <img alt="Prism PHP" src="https://img.shields.io/badge/Prism_PHP-7C3AED?style=for-the-badge">
+  <img alt="PHPUnit 12" src="https://img.shields.io/badge/PHPUnit-12-3776AB?style=for-the-badge&logo=phpunit&logoColor=white">
+</p>
 
 ## Kelompok 2
 

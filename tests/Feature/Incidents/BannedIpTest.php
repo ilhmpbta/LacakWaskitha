@@ -19,8 +19,8 @@ class BannedIpTest extends TestCase
         $ban = BannedIp::create([
             'ip_address' => '203.0.113.10',
             'reason' => 'ssh-bruteforce',
-            'banned_at' => '2026-12-08 10:00:00',
-            'expires_at' => '2026-12-15 10:00:00',
+            'banned_at' => now()->subHour(),
+            'expires_at' => now()->addHour(),
             'incident_id' => $incident->incident_id,
         ]);
 

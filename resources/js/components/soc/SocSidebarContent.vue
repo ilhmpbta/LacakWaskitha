@@ -5,7 +5,6 @@ import {
     ShieldAlert,
     Terminal,
     Sliders,
-    Shield,
     ChevronLeft,
     ChevronRight,
     User,
@@ -21,6 +20,8 @@ import { demoMode, toggleDemoMode } from '@/composables/useDemoMode';
 import { useTypedPage } from '@/composables/useTypedPage';
 import { useAlertSound } from '@/composables/useAlertSound';
 import { toggleSidebar } from '@/composables/useSidebarCollapse';
+import LacakWaskithaLockup from '@/components/brand/LacakWaskithaLockup.vue';
+import LacakWaskithaMark from '@/components/brand/LacakWaskithaMark.vue';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -75,21 +76,13 @@ function handleLogout() {
             class="flex h-16 items-center border-b border-border transition-all"
             :class="collapsed ? 'justify-center px-3' : 'justify-between px-5'"
         >
-            <div class="flex items-center gap-3 overflow-hidden">
-                <div
-                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-emerald-600 shadow-xs dark:text-emerald-400"
-                >
-                    <Shield class="h-5 w-5" />
-                </div>
-                <div v-if="!collapsed" class="truncate">
-                    <span class="block text-base font-bold tracking-tight"
-                        >LacakWaskitha</span
-                    >
-                    <span
-                        class="block font-mono text-[10px] tracking-wider text-emerald-600 uppercase dark:text-emerald-400"
-                        >AGENTIC AI SIEM</span
-                    >
-                </div>
+            <div class="flex min-w-0 items-center gap-3 overflow-hidden">
+                <LacakWaskithaLockup v-if="!collapsed" size="sm" />
+                <LacakWaskithaMark
+                    v-else
+                    title="LacakWaskitha"
+                    class="h-9 w-9 shrink-0"
+                />
             </div>
             <template v-if="showCollapseToggle">
                 <button

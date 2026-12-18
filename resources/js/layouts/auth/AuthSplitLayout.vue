@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { Link, usePage } from '@inertiajs/vue3';
-import AppLogoIcon from '@/components/AppLogoIcon.vue';
+import { Link } from '@inertiajs/vue3';
+import LacakWaskithaMark from '@/components/brand/LacakWaskithaMark.vue';
 import { home } from '@/routes';
-
-const page = usePage();
-const name = page.props.name;
 
 defineProps<{
     title?: string;
@@ -23,9 +20,12 @@ defineProps<{
             <Link
                 :href="home()"
                 class="relative z-20 flex items-center text-lg font-medium"
+                aria-label="LacakWaskitha home"
             >
-                <AppLogoIcon class="mr-2 size-8 fill-current text-white" />
-                {{ name }}
+                <LacakWaskithaMark class="mr-3 size-8 shrink-0" />
+                <span class="font-semibold tracking-tight text-white"
+                    >Lacak<span class="text-emerald-400">Waskitha</span></span
+                >
             </Link>
         </div>
         <div class="lg:p-8">

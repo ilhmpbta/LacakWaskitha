@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import AppLogoIcon from '@/components/AppLogoIcon.vue';
+import LacakWaskithaLockup from '@/components/brand/LacakWaskithaLockup.vue';
 import {
     Card,
     CardContent,
@@ -24,12 +24,9 @@ defineProps<{
             <Link
                 :href="home()"
                 class="flex items-center gap-2 self-center font-medium"
+                aria-label="LacakWaskitha home"
             >
-                <div class="flex h-9 w-9 items-center justify-center">
-                    <AppLogoIcon
-                        class="size-9 fill-current text-black dark:text-white"
-                    />
-                </div>
+                <LacakWaskithaLockup size="md" />
             </Link>
 
             <div class="flex flex-col gap-6">
