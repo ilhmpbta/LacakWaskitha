@@ -10,6 +10,7 @@ import {
     CheckCircle2,
     Activity,
 } from '@lucide/vue';
+import LacakWaskithaLockup from '@/components/brand/LacakWaskithaLockup.vue';
 
 defineProps<{
     canLogin?: boolean;
@@ -28,22 +29,7 @@ defineProps<{
         <header
             class="sticky top-0 z-50 flex h-20 items-center justify-between border-b border-border bg-card/50 px-8 backdrop-blur-md"
         >
-            <div class="flex items-center gap-3">
-                <div
-                    class="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-emerald-600 shadow-sm dark:text-emerald-400"
-                >
-                    <Shield class="h-6 w-6" />
-                </div>
-                <div>
-                    <span class="block text-lg font-bold tracking-tight"
-                        >LacakWaskitha</span
-                    >
-                    <span
-                        class="block font-mono text-[10px] tracking-wider text-emerald-600 uppercase dark:text-emerald-400"
-                        >Agentic AI SIEM</span
-                    >
-                </div>
-            </div>
+            <LacakWaskithaLockup size="md" />
 
             <nav class="flex items-center gap-4">
                 <template v-if="auth?.user">
