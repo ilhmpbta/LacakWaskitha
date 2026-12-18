@@ -6,6 +6,7 @@ import { demoMode } from '@/composables/useDemoMode';
 import { useIncidentAlerts } from '@/composables/useIncidentAlerts';
 import { isCollapsed } from '@/composables/useSidebarCollapse';
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
+import LacakWaskithaLockup from '@/components/brand/LacakWaskithaLockup.vue';
 import CommandPalette from '@/components/soc/CommandPalette.vue';
 import SocSidebarContent from '@/components/soc/SocSidebarContent.vue';
 import {
@@ -77,8 +78,13 @@ const mobileMenuOpen = ref(false);
                     >
                         <MenuIcon class="h-5 w-5" />
                     </button>
+                    <LacakWaskithaLockup
+                        size="sm"
+                        :tagline="false"
+                        class="md:hidden"
+                    />
                     <h1
-                        class="text-sm font-semibold tracking-wide text-foreground"
+                        class="hidden text-sm font-semibold tracking-wide text-foreground md:block"
                     >
                         Security Operations Center
                     </h1>
