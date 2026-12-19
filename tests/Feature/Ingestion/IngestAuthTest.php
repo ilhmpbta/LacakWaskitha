@@ -26,6 +26,20 @@ class IngestAuthTest extends TestCase
         Queue::assertPushedOn('ingestion', ProcessIngestedLogJob::class);
     }
 
+    public function test_ingest_endpoint_normalizes_timestamps_to_utc(): void
+    {
+        $this->postJson('/api/ingest/logs', [
+            ...$this->validPayload(),
+            'timestamp' => '2026-10-17T19:00:00+07:00',
+        ], [
+            'X-Agent-Token' => 'test-agent-secret',
+        ])->assertAccepted();
+
+        Queue::assertPushed(ProcessIngestedLogJob::class, function (ProcessIngestedLogJob $job): bool {
+            return $job->log->timestamp === '2026-10-17T12:00:00+00:00';
+        });
+    }
+
     public function test_missing_agent_token_is_rejected(): void
     {
         $this->postJson('/api/ingest/logs', $this->validPayload())

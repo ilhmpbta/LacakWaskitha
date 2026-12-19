@@ -4,6 +4,7 @@ use App\DataObjects\NormalizedLogDTO;
 use App\Http\Controllers\IngestLogController;
 use App\Http\Middleware\EnsureIngestTokenIsValid;
 use App\Jobs\ProcessIngestedLogJob;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
@@ -26,7 +27,7 @@ Route::prefix('ingest')->name('ingest.')->middleware([EnsureIngestTokenIsValid::
 
         $log = new NormalizedLogDTO(
             id: array_key_exists('id', $data) && $data['id'] !== null ? (string) $data['id'] : (string) Str::uuid(),
-            timestamp: $data['timestamp'],
+            timestamp: Carbon::parse((string) $data['timestamp'])->utc()->toIso8601String(),
             source_server: $data['source_server'],
             log_type: $data['log_type'],
             severity: $data['severity'],
