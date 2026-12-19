@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Soc\AssistantController;
 use App\Http\Controllers\Soc\DashboardController;
 use App\Http\Controllers\Soc\IncidentController;
 use App\Http\Controllers\Soc\LogController;
@@ -18,6 +19,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('logs', LogController::class)->name('logs.index');
     Route::get('rules', [RuleController::class, 'index'])->name('rules.index');
     Route::patch('rules/{rule}', [RuleController::class, 'toggle'])->name('rules.toggle');
+    Route::get('assistant', [AssistantController::class, 'index'])->name('assistant.index');
+    Route::post('assistant/conversations', [AssistantController::class, 'store'])->name('assistant.conversations.store');
+    Route::get('assistant/conversations/{conversation}', [AssistantController::class, 'show'])->name('assistant.conversations.show');
+    Route::post('assistant/conversations/{conversation}/messages', [AssistantController::class, 'storeMessage'])
+        ->middleware('throttle:assistant-chat')
+        ->name('assistant.conversations.messages.store');
+    Route::delete('assistant/conversations/{conversation}', [AssistantController::class, 'destroy'])->name('assistant.conversations.destroy');
 });
 
 require __DIR__.'/settings.php';
