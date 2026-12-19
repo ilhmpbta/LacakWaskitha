@@ -9,6 +9,7 @@ import IncidentBadge from '@/components/soc/IncidentBadge.vue';
 import ConnectionIndicator from '@/components/soc/ConnectionIndicator.vue';
 import MarkdownRenderer from '@/components/soc/MarkdownRenderer.vue';
 import { Bot, Clock } from '@lucide/vue';
+import { formatWibDateTime } from '@/lib/soc/datetime';
 import type { AgentStep } from '@/composables/useIncidentStream';
 import type { IncidentStatus, IncidentTriggeredData } from '@/types/soc';
 
@@ -46,7 +47,7 @@ const attackerIp = computed(() => props.incident.attacker_ip);
 const ruleId = computed(() => props.incident.triggered_rule_id);
 
 const formatTimestamp = (timestamp: string): string =>
-    `${timestamp.replace('T', ' ').slice(0, 19)} UTC`;
+    formatWibDateTime(timestamp);
 
 const latestStep = computed(() => liveSteps.value.at(-1) ?? null);
 

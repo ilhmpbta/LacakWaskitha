@@ -10,6 +10,7 @@ import {
     type SortingState,
 } from '@tanstack/vue-table';
 import { router } from '@inertiajs/vue3';
+import { formatWibDateTime } from '@/lib/soc/datetime';
 import { Skeleton } from '@/components/ui/skeleton';
 import SeverityBadge from './SeverityBadge.vue';
 import IncidentBadge from './IncidentBadge.vue';
@@ -110,7 +111,7 @@ const columns: ColumnDef<IncidentItem>[] = [
         header: 'Timestamp',
         cell: ({ row }) => {
             const val = row.getValue<string>('first_seen');
-            const display = val ? val.replace('T', ' ').slice(0, 19) : '';
+            const display = formatWibDateTime(val);
             return h(
                 'span',
                 { class: 'font-mono text-[11px] text-muted-foreground' },
