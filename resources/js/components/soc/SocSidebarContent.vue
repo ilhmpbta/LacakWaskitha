@@ -5,6 +5,7 @@ import {
     ShieldAlert,
     Terminal,
     Sliders,
+    Bot,
     ChevronLeft,
     ChevronRight,
     User,
@@ -62,6 +63,7 @@ const navItems = [
     { label: 'Incidents', href: '/incidents', icon: ShieldAlert },
     { label: 'Live Logs', href: '/logs', icon: Terminal },
     { label: 'Detection Rules', href: '/rules', icon: Sliders },
+    { label: 'AI Assistant', href: '/assistant', icon: Bot },
 ];
 
 function handleLogout() {

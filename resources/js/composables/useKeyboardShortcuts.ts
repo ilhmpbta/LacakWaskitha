@@ -59,7 +59,7 @@ export function useKeyboardShortcuts() {
             return;
         }
 
-        // Vim-style G-chords (G then D/I/L/R)
+        // Vim-style G-chords (G then D/I/L/R/A)
         if (
             !isCmdOrCtrl &&
             !e.altKey &&
@@ -101,6 +101,8 @@ export function useKeyboardShortcuts() {
                     targetRoute = '/logs';
                 } else if (key === 'r') {
                     targetRoute = '/rules';
+                } else if (key === 'a') {
+                    targetRoute = '/assistant';
                 }
 
                 if (targetRoute) {
