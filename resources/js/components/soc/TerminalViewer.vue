@@ -8,22 +8,26 @@ import TerminalLine from './TerminalLine.vue';
 const props = defineProps<{ logs: NormalizedLog[]; paused?: boolean }>();
 const parentRef = ref<HTMLElement | null>(null);
 
+const orderedLogs = computed(() => [...props.logs].reverse());
+
 const virtualizer = useVirtualizer(
     computed(() => ({
-        count: props.logs.length,
+        count: orderedLogs.value.length,
         getScrollElement: () => parentRef.value,
         estimateSize: () => 20,
         overscan: 10,
+        getItemKey: (index: number) =>
+            orderedLogs.value[index]?.id ?? `index-${index}`,
     })),
 );
 
 watch(
-    () => props.logs.length,
+    () => props.logs.at(-1)?.id,
     async () => {
         if (props.paused) return;
         await nextTick();
         const el = parentRef.value;
-        if (el) el.scrollTop = el.scrollHeight;
+        if (el) el.scrollTop = 0;
     },
 );
 </script>
@@ -69,7 +73,7 @@ watch(
                     transform: `translateY(${item.start}px)`,
                 }"
             >
-                <TerminalLine :log="props.logs[item.index]" />
+                <TerminalLine :log="orderedLogs[item.index]" />
             </div>
         </div>
     </div>

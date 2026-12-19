@@ -224,6 +224,42 @@ class LiveDataTest extends TestCase
         );
     }
 
+    public function test_logs_feed_returns_persisted_logs_in_chronological_order(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->createLog('1.2.3.4', '2026-12-08T12:00:00+00:00');
+        $this->createLog('5.6.7.8', '2026-12-08T12:01:00+00:00');
+
+        $this->getJson('/logs/feed')
+            ->assertOk()
+            ->assertJsonCount(2, 'logs')
+            ->assertJsonPath('logs.0.source_ip', '1.2.3.4')
+            ->assertJsonPath('logs.1.source_ip', '5.6.7.8');
+    }
+
+    public function test_logs_feed_returns_only_the_newest_two_hundred_logs(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        foreach (range(0, 204) as $index) {
+            $this->createLog(
+                '10.0.0.'.$index,
+                sprintf('2026-12-08T12:%02d:%02d+00:00', intdiv($index, 60), $index % 60),
+            );
+        }
+
+        $this->getJson('/logs/feed')
+            ->assertOk()
+            ->assertJsonCount(200, 'logs')
+            ->assertJsonPath('logs.0.source_ip', '10.0.0.5')
+            ->assertJsonPath('logs.199.source_ip', '10.0.0.204');
+    }
+
+    public function test_logs_feed_requires_authentication(): void
+    {
+        $this->getJson('/logs/feed')->assertUnauthorized();
+    }
+
     public function test_rules_index_returns_persisted_rules(): void
     {
         $this->actingAs(User::factory()->create());
