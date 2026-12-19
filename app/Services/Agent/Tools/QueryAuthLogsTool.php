@@ -3,6 +3,7 @@
 namespace App\Services\Agent\Tools;
 
 use App\Models\Log;
+use App\Services\Agent\TimeWindow;
 use Illuminate\Database\Eloquent\Collection;
 use Prism\Prism\Tool;
 
@@ -22,17 +23,17 @@ class QueryAuthLogsTool extends Tool
                     ]);
                 }
 
-                $window = $this->parseSince($since);
+                $range = TimeWindow::range($since);
 
-                if ($window === null) {
+                if ($range === null) {
                     return (string) json_encode([
                         'success' => false,
-                        'error' => 'Invalid time window. Use a value like 30s, 5m, 1h, or 2d.',
+                        'error' => 'Invalid time window. Use a value like 30s, 5m, 1h, or 2d (maximum 30d).',
                     ]);
                 }
 
-                $from = now()->subSeconds($window)->startOfSecond();
-                $to = now();
+                $from = $range['from'];
+                $to = $range['to'];
 
                 /** @var Collection<int, Log> $logs */
                 $logs = Log::query()
@@ -65,26 +66,5 @@ class QueryAuthLogsTool extends Tool
                     'attempted_users' => $attemptedUsers,
                 ]);
             });
-    }
-
-    private function parseSince(string $since): ?int
-    {
-        if (! preg_match('/^(\d+)\s*([smhd])$/i', trim($since), $matches)) {
-            return null;
-        }
-
-        $value = (int) $matches[1];
-
-        if ($value < 1) {
-            return null;
-        }
-
-        return $value * match (strtolower($matches[2])) {
-            's' => 1,
-            'm' => 60,
-            'h' => 3600,
-            'd' => 86400,
-            default => 0,
-        };
     }
 }

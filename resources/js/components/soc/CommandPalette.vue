@@ -6,6 +6,7 @@ import {
     ShieldAlert,
     Terminal,
     Sliders,
+    Bot,
     User,
     ShieldCheck,
     Settings,
@@ -83,6 +84,15 @@ const items = computed<CommandItem[]>(() => [
         action: () => {
             emit('update:open', false);
             router.visit('/rules');
+        },
+    },
+    {
+        title: 'AI Assistant',
+        icon: Bot,
+        chord: 'G A',
+        action: () => {
+            emit('update:open', false);
+            router.visit('/assistant');
         },
     },
     {

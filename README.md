@@ -54,6 +54,8 @@
 
 ## Setup
 
+Panduan lengkap menjalankan aplikasi dan troubleshooting layanan ada di [`docs/how-to-run.md`](docs/how-to-run.md).
+
 **Membutuhkan PHP 8.5**
 
 ```bash
