@@ -16,6 +16,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Polling target for when the WebSocket is down: same data the page renders,
     // without Inertia's page payload around it.
     Route::get('incidents/{incident}/agent-run', [IncidentController::class, 'agentRun'])->name('incidents.agent-run');
+    Route::get('logs/feed', [LogController::class, 'feed'])->name('logs.feed');
     Route::get('logs', LogController::class)->name('logs.index');
     Route::get('rules', [RuleController::class, 'index'])->name('rules.index');
     Route::patch('rules/{rule}', [RuleController::class, 'toggle'])->name('rules.toggle');
