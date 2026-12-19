@@ -111,6 +111,38 @@ export interface AgentExecutionUpdatedEvent {
     data: AgentExecutionUpdatedData;
 }
 
+// AI Assistant chat
+export type AssistantMessageRole = 'user' | 'assistant';
+export type AssistantMessageStatus =
+    | 'PENDING'
+    | 'RUNNING'
+    | 'COMPLETED'
+    | 'FAILED';
+
+export interface AssistantStep {
+    step: number;
+    thought: string;
+    toolCalled: string | null;
+    toolParameters: Record<string, unknown> | null;
+    toolResult: string | null;
+}
+
+export interface AssistantConversation {
+    id: number;
+    title: string | null;
+    updatedAt: string | null;
+}
+
+export interface AssistantMessage {
+    id: number;
+    role: AssistantMessageRole;
+    content: string | null;
+    status: AssistantMessageStatus;
+    steps: AssistantStep[];
+    errorMessage: string | null;
+    createdAt: string | null;
+}
+
 // Union OF SOC EVENTS for event dispatching and WebSocket handlers
 export type SOCEvent = IncidentTriggeredEvent | AgentExecutionUpdatedEvent;
 
