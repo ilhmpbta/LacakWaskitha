@@ -64,7 +64,14 @@ return [
             // On an in-memory database the pragma is accepted and ignored.
             'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
             'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+
+            // Queue workers reserve jobs by SELECTing and then UPDATEing the
+            // row inside one transaction. A deferred transaction upgrades its
+            // read lock to a write lock only at the UPDATE, which fails with
+            // SQLITE_BUSY without waiting (busy_timeout does not apply), so a
+            // concurrent writer kills the worker's pop(). Taking the write lock
+            // up front makes that contention wait instead of fail.
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         'mysql' => [
