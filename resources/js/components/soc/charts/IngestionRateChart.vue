@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useThrottleFn } from '@vueuse/core';
 import VueApexCharts from 'vue3-apexcharts';
 import { Activity } from '@lucide/vue';
+import { formatWibClock } from '@/lib/soc/datetime';
 import type { NormalizedLog } from '@/types/soc';
 import { useAppearance } from '@/composables/useAppearance';
 
@@ -35,7 +36,7 @@ const chartData = computed(() => {
 
     const sortedKeys = Object.keys(counts).sort().slice(-30);
     const data = sortedKeys.map((k) => counts[k]);
-    const categories = sortedKeys.map((k) => k.split('T')[1] || k);
+    const categories = sortedKeys.map((k) => formatWibClock(`${k}Z`));
 
     return {
         categories,

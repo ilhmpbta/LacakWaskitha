@@ -57,16 +57,42 @@ class CorrelationContext
 
     public function firstSeen(): string
     {
-        $first = collect($this->windowLogs)->min('timestamp');
-
-        return is_string($first) ? $first : $this->windowStart->toIso8601String();
+        return $this->timestampBounds()[0]
+            ?? $this->windowStart->toIso8601String();
     }
 
     public function lastSeen(): string
     {
-        $last = collect($this->windowLogs)->max('timestamp');
+        return $this->timestampBounds()[1]
+            ?? $this->now->toIso8601String();
+    }
 
-        return is_string($last) ? $last : $this->now->toIso8601String();
+    /**
+     * Calendar order, not string order: ISO timestamps can carry different
+     * offsets, where a later local wall-clock time can still be earlier in UTC.
+     *
+     * @return array{0: string|null, 1: string|null}
+     */
+    private function timestampBounds(): array
+    {
+        $timestamps = collect($this->windowLogs)
+            ->pluck('timestamp')
+            ->filter(fn (mixed $timestamp): bool => is_string($timestamp) && $timestamp !== '')
+            ->map(function (string $timestamp): ?CarbonImmutable {
+                try {
+                    return CarbonImmutable::parse($timestamp);
+                } catch (\Throwable) {
+                    return null;
+                }
+            })
+            ->filter(fn (mixed $timestamp): bool => $timestamp instanceof CarbonImmutable)
+            ->sort()
+            ->values();
+
+        return [
+            $timestamps->first()?->utc()->toIso8601String(),
+            $timestamps->last()?->utc()->toIso8601String(),
+        ];
     }
 
     private function parseTimestamp(string $timestamp): CarbonImmutable

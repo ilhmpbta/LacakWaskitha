@@ -150,6 +150,23 @@ class LiveDataTest extends TestCase
             ]);
     }
 
+    public function test_incidents_feed_returns_persisted_incidents(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->createIncident();
+
+        $this->getJson('/incidents/feed')
+            ->assertOk()
+            ->assertJsonCount(1, 'incidents')
+            ->assertJsonPath('incidents.0.incident_id', 'inc-20261208-001')
+            ->assertJsonPath('incidents.0.attacker_ip', '1.2.3.4');
+    }
+
+    public function test_incidents_feed_requires_authentication(): void
+    {
+        $this->getJson('/incidents/feed')->assertUnauthorized();
+    }
+
     public function test_incident_show_returns_persisted_incident_and_agent_steps(): void
     {
         $this->actingAs(User::factory()->create());

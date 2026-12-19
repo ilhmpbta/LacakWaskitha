@@ -35,6 +35,20 @@ class TelemetryIngestTest extends TestCase
         });
     }
 
+    public function test_raw_telemetry_timestamps_are_normalized_to_utc(): void
+    {
+        $this->withHeader('X-Agent-Token', 'test-agent-secret')->postJson('/api/telemetry/logs', [
+            'host' => 'auth-srv-01',
+            'source' => 'auth.log',
+            'payload' => 'Oct 17 19:00:00 auth-srv-01 sshd[123]: Failed password for root from 203.0.113.10 port 22222 ssh2',
+            'timestamp' => '2026-10-17T19:00:00+07:00',
+        ])->assertAccepted();
+
+        Queue::assertPushed(ProcessIngestedLogJob::class, function (ProcessIngestedLogJob $job): bool {
+            return $job->log->timestamp === '2026-10-17T12:00:00+00:00';
+        });
+    }
+
     public function test_raw_telemetry_rejects_an_invalid_token(): void
     {
         $this->withHeader('X-Agent-Token', 'wrong-secret')->postJson('/api/telemetry/logs', $this->payload())

@@ -15,6 +15,7 @@ import {
 } from '@lucide/vue';
 import MarkdownRenderer from '@/components/soc/MarkdownRenderer.vue';
 import { demoMode } from '@/composables/useDemoMode';
+import { formatWibShort } from '@/lib/soc/datetime';
 import type { AssistantConversation, AssistantMessage } from '@/types/soc';
 
 const props = defineProps<{
@@ -227,17 +228,7 @@ function resizeComposer(): void {
 }
 
 function formatTimestamp(value: string | null): string {
-    if (!value) return '';
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-
-    return date.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
+    return formatWibShort(value);
 }
 
 function formatPayload(value: unknown): string {

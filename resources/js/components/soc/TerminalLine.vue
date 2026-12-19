@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { formatWibClock } from '@/lib/soc/datetime';
 import type { NormalizedLog } from '@/types/soc';
 import SeverityBadge from './SeverityBadge.vue';
 
@@ -7,17 +8,7 @@ const props = defineProps<{
     log: NormalizedLog;
 }>();
 
-const formattedTime = computed(() => {
-    if (!props.log.timestamp) return '';
-    try {
-        const date = new Date(props.log.timestamp);
-        return (
-            date.toISOString().split('T')[1]?.slice(0, 8) || props.log.timestamp
-        );
-    } catch {
-        return props.log.timestamp;
-    }
-});
+const formattedTime = computed(() => formatWibClock(props.log.timestamp));
 
 const logTypeBadgeClass = computed(() => {
     switch (props.log.log_type) {

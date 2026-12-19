@@ -26,18 +26,23 @@ class ProcessIngestedLogJob implements ShouldQueue
 
     public function handle(): void
     {
-        Log::create([
-            'id' => $this->log->id,
-            'timestamp' => $this->log->timestamp,
-            'source_server' => $this->log->source_server,
-            'log_type' => $this->log->log_type,
-            'severity' => $this->log->severity,
-            'source_ip' => $this->log->source_ip,
-            'destination_port' => $this->log->destination_port,
-            'event_type' => $this->log->event_type,
-            'raw_message' => $this->log->raw_message,
-            'metadata' => $this->log->metadata,
-        ]);
+        // A retry after the log row was written must still be able to broadcast
+        // and correlate. Inserting again would hit the primary key and fail the
+        // job, silently dropping the live update it was retrying to send.
+        Log::updateOrCreate(
+            ['id' => $this->log->id],
+            [
+                'timestamp' => $this->log->timestamp,
+                'source_server' => $this->log->source_server,
+                'log_type' => $this->log->log_type,
+                'severity' => $this->log->severity,
+                'source_ip' => $this->log->source_ip,
+                'destination_port' => $this->log->destination_port,
+                'event_type' => $this->log->event_type,
+                'raw_message' => $this->log->raw_message,
+                'metadata' => $this->log->metadata,
+            ],
+        );
 
         LogIngested::dispatch($this->log);
 

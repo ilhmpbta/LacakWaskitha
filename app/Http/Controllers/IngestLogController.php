@@ -29,7 +29,7 @@ class IngestLogController extends Controller
 
         $parsed = $parserManager->parse($sourceType, $validated['payload']);
         $timestamp = isset($validated['timestamp'])
-            ? Carbon::parse((string) $validated['timestamp'])->toIso8601String()
+            ? Carbon::parse((string) $validated['timestamp'])->utc()->toIso8601String()
             : $parsed->timestamp;
 
         $log = new NormalizedLogDTO(
