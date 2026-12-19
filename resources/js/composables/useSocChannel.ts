@@ -175,6 +175,36 @@ const stopPolling = (): void => {
     }
 };
 
+const pollIncidents = async (): Promise<void> => {
+    try {
+        const response = await fetch('/incidents/feed', {
+            headers: { Accept: 'application/json' },
+        });
+
+        if (!response.ok) {
+            return;
+        }
+
+        const payload = (await response.json()) as {
+            incidents?: IncidentTriggeredData[];
+        };
+
+        incidents.value = mergeIncidents(
+            payload.incidents ?? [],
+            incidents.value,
+            maxIncidents,
+        );
+    } catch {
+        // A failed poll is not worth surfacing: the indicator already says
+        // the connection is offline, and the next tick retries.
+    }
+};
+
+const pollOnce = (): void => {
+    void pollLogs();
+    void pollIncidents();
+};
+
 export function useSocChannel(
     options: UseSocChannelOptions = {},
 ): UseSocChannelReturn {
@@ -225,8 +255,8 @@ export function useSocChannel(
             mountedConsumers > 0;
 
         if (offline && pollTimer === null) {
-            void pollLogs();
-            pollTimer = setInterval(() => void pollLogs(), POLL_INTERVAL_MS);
+            pollOnce();
+            pollTimer = setInterval(pollOnce, POLL_INTERVAL_MS);
         } else if (!offline && pollTimer !== null) {
             stopPolling();
         }

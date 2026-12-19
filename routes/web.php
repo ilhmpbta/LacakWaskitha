@@ -12,6 +12,7 @@ Route::inertia('/', 'Welcome')->name('home');
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
     Route::get('incidents', [IncidentController::class, 'index'])->name('incidents.index');
+    Route::get('incidents/feed', [IncidentController::class, 'feed'])->name('incidents.feed');
     Route::get('incidents/{incident}', [IncidentController::class, 'show'])->name('incidents.show');
     // Polling target for when the WebSocket is down: same data the page renders,
     // without Inertia's page payload around it.

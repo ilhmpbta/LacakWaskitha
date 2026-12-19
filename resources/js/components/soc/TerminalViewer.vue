@@ -27,7 +27,10 @@ watch(
         if (props.paused) return;
         await nextTick();
         const el = parentRef.value;
-        if (el) el.scrollTop = 0;
+        // Only follow the stream when the reader is already at the newest
+        // entry; scrolling an operator away from older logs they are
+        // inspecting is worse than a stale viewport.
+        if (el && el.scrollTop <= 24) el.scrollTop = 0;
     },
 );
 </script>

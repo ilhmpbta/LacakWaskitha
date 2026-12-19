@@ -50,6 +50,19 @@ class IncidentController extends Controller
      * this instead — the same presenter the page uses, so both paths return
      * identical data rather than two things that can drift.
      */
+    public function feed(): JsonResponse
+    {
+        /** @var Collection<int, Incident> $incidents */
+        $incidents = Incident::query()
+            ->orderByDesc('first_seen')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'incidents' => $incidents->map(SocPresenter::incident(...))->all(),
+        ]);
+    }
+
     public function agentRun(string $incident): JsonResponse
     {
         $model = Incident::query()->where('incident_id', $incident)->firstOrFail();
